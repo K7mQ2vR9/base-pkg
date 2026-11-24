@@ -83,16 +83,14 @@ if err != nil {
 ## RPC 接入位置
 
 ```go
-auth, err := appMiddleware.NewRpcAuthMiddleware(checkCaller)
-if err != nil {
-    return err
-}
-server.AddOptions(auth.ServerOption(publicMethods))
+server.AddOptions(
+    appMiddleware.NewRpcAuthMiddleware().ServerOption(middleware.GetWhitePath),
+)
 ```
 
-使用 `ServerOption` 将入口校验放在 go-zero 原生 gRPC 链路拦截器之前；同一 Server 只设置一次主 `UnaryInterceptor`。其他拦截器继续按普通链追加，认证中间件只公开此接入入口。
+使用 `ServerOption` 将入口校验放在 go-zero 原生 gRPC 链路拦截器之前；同一 Server 只设置一次主 `UnaryInterceptor`。middleware.GetWhitePath由当前项目定义，只有名单内方法可缺少business-code，所有方法都必须有metadata和合法Trace。RPC不按用户ID判断登录；其他拦截器继续按普通链追加。此构造接口调整尚未包含在已发布v0.1.0中。
 
-有效链路恢复后，入口还会校验已知业务 metadata 的单值约束及 UID/IP 格式，重复或非法值返回 `InvalidArgument`，公开方法同样执行。可选字段缺失或单个空值允许，自定义多值字段和原有 `tracestate` 传播不变，详见 [业务 metadata 规则](METADATA.md)。
+有效链路恢复后，入口还会校验已知业务 metadata 的单值约束及 UID/IP 格式，重复或非法值返回 `InvalidArgument`，公开方法同样执行。字段格式层面允许可选字段缺失或单个空值；准入层另要求非白名单business-code非空，UID不参与登录判断。自定义多值字段和原有 `tracestate` 传播不变，详见 [业务 metadata 规则](METADATA.md)。
 
 基础包客户端拦截器仅注入 W3C 上下文，服务端严格校验 traceparent 后继续向下游传递。已有活动 Span 和原始 metadata 保持隔离。内部正常调用直接使用 API 或消息处理器传入的上下文；自行启动一组后台 RPC 时先在任务入口初始化一次上下文。
 

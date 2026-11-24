@@ -4,9 +4,9 @@
 
 本地目录为 `common-pkg`，Go 模块为 `github.com/K7mQ2vR9/base-pkg`。新项目使用该模块路径，不继续引用 `github.com/doubunv/common-pkg`。代码声明 `go 1.22.0`、`toolchain go1.22.4`；平台根工作区的 `go.work` 声明 Go 1.25.0，独立使用模块与使用整个工作区时需分别考虑工具链要求。
 
-首版版本号为 `v0.1.0`，本文说明随该标签对应的源码快照发布。后续分支上的修改不自动包含在此版本中，业务服务应固定明确的依赖版本。
+已发布首版为 `v0.1.0`，该标签保持不变。当前工作区已调整RPC准入规则及NewRpcAuthMiddleware构造接口，并新增configcipher配置加解密组件，但尚未发布新版本；以下RPC新示例和configcipher只适用于当前工作区，不应假定v0.1.0已包含。独立部署须在新版本发布后更新依赖。
 
-在业务项目目录中接入：
+安装已发布首版的命令如下；它不包含当前尚未发布的RPC入口改动及configcipher组件：
 
 ```sh
 go get github.com/K7mQ2vR9/base-pkg@v0.1.0
@@ -38,6 +38,7 @@ go get github.com/K7mQ2vR9/base-pkg@v0.1.0
 | `result`、`result/xcode`、`logs/xcode` | 统一 JSON 响应、错误分类、HTTP/gRPC 错误映射 | [响应与错误接入](result/README.md) |
 | `language` | 从项目本地 JSON 词典翻译错误文案及 data 字符串值 | [多语言](language/README.md) |
 | `aesGCM` | 进程共用 AES-GCM 配置、随机 nonce、请求解密和响应加密 | [请求协议](app/REQUEST_BODY.md)、[响应协议](result/README.md) |
+| `configcipher` | 配置值AES-256-GCM加解密、沿用v1:密文格式、独立实例 | [配置密文与使用范例](configcipher/README.md) |
 | `dbM` | MySQL/GORM、多库管理、Redis node/cluster | [MySQL](dbM/SELECT_DB.md)、[MySQL 字段](dbM/mysqlConfig.go)、[Redis](dbM/REDIS.md) |
 | `rpc` | 共享一元 RPC 客户端、启动等待、调用预算及错误恢复 | [RPC 客户端](rpc/README.md)、[服务端认证](appMiddleware/AUTH.md) |
 | `amqp/rabbitMq` | 发布确认、消费、重连、重试、失败归档及 TG 通知 | [机制与配置](amqp/rabbitMq/README.md)、[业务范例](amqp/rabbitMq/USAGE.md)、[错误策略](amqp/rabbitMq/ERROR_HANDLING.md) |
@@ -101,11 +102,11 @@ RPC 必须携带有效 traceparent，白名单和已有服务端 Span 不能豁�
 
 ## 认证、JWT与用户信息
 
-白名单仅豁免用户必须登录：无Token或已确认的匿名结果允许UID=0。提供了无效/过期Token、无权限、非法扩展JSON或服务不可用时，即使白名单也返回错误。请求头、正文、解密与已接入的状态检查不因白名单跳过。
+API白名单仅豁免用户必须登录：无Token或已确认的匿名结果允许UID=0。提供了无效/过期Token、无权限、非法扩展JSON或服务不可用时，即使白名单也返回错误。请求头、正文、解密与已接入的状态检查不因白名单跳过。
 
 API注入身份只使用认证回调结果。支持普通UID、带error以及带用户JSON的三种回调；新业务可使用 `WithCheckTokenHandleWithUserInfoSMOption`。扩展JSON经校验后通过 `headInfo.GetUserInfo(ctx)` 取副本；匿名时清空，不自动传给RPC或写入日志。无效Token不能用 `0,nil` 表示正常匿名。
 
-RPC通过 `NewRpcAuthMiddleware(check)` 接入调用方认证。全部方法包括白名单先做链路/metadata检查和调用方认证，再判断用户是否必须登录。正数UID本身不证明可信，回调须核实服务调用方及携带的Token/身份。服务端接入范围为一元RPC。
+RPC通过 `NewRpcAuthMiddleware().ServerOption(GetWhitePath)` 接入metadata准入：所有方法校验非空metadata、合法W3C和已知字段格式，非白名单另要求business-code非空，白名单只豁免这一必填条件。用户ID不参与登录判断，不校验JWT或服务凭证，具体业务权限仍由业务Logic处理。API用户认证保持原样。当前新接口删除了CheckRPCRequestFunc及旧构造签名，尚未发布到v0.1.0。
 
 JWT使用 `golang-jwt/jwt/v5`，签发入口为 `GenerateToken(GenerateTokenParams)`。HS256密钥至少32字节且不能全为空白；`ExpireDuration` 使用 `time.Duration`，无默认有效期。解析要求签名有效、exp为正数且严格晚于当前Unix秒，未来iat/nbf拒绝，失败返回nil Claims。未自动增加issuer/audience/subject、UID或TokenType业务校验，签发issuer沿用 `test-user`；会话撤销、刷新许可和业务身份策略由服务定义。
 
@@ -124,6 +125,8 @@ AES-GCM使用进程共用开关和密钥，不通过请求上下文传递加密�
 日志按 `headInfo.LogKeys` 选择字段，认证后的UID和业务标识在当前分支同步；令牌和用户扩展JSON不自动加入业务上下文日志。logrus适配器不接管外部输出/Hook生命周期，严重日志由调用方决定退出与资源清理。
 
 ## 数据访问与默认预算
+
+MySQL DSN和Redis密码等配置值可使用 [configcipher](configcipher/README.md) 加解密。启动层显式传入32字节密钥的无填充标准Base64，选定字段在配置副本中解密后创建资源；没有明文回退或自动环境变量读取。其v1:协议与API的aesGCM协议不同，不能混用。
 
 | 组件 | 启动/调用默认值 | 其他关键默认值 |
 |---|---|---|
@@ -207,6 +210,8 @@ TOTP防重放/尝试次数、RSA防重放、业务唯一性、消息与数据事
 
 早期部分组件曾进行定向、竞态、构建及范例检查；随后多次接口、依赖和实现修改按用户要求没有再次构建、测试或运行验证。因此当前整体是源码汇总，不能以早期结果代表当前全部改动已验证。JWT v5、RabbitMQ驱动迁移、搜索完整性/上限/ID回填、装配防重和入口清理等近期变动没有当前运行验证结论，生产联调也未由本次整理补做。
 
-首版发布包含公共组件源码、开发汇总、架构指南及各组件使用说明，不另建开发流水。本次发布准备仅更新版本说明和包内文档，不修改Go业务代码或依赖；按用户要求不执行构建、测试或范例，不新增测试和临时产物。原有组件说明、测试及其他业务项目文件保留。
+首版包含公共组件源码、开发汇总及组件说明，不另建开发流水。2026-11-24按确认修改RPC入口，API身份校验不变；已同步中文注释及接入文档，仅格式化修改的Go文件，未执行构建、测试、范例或运行验证，未新增测试、脚本、缓存或临时产物，无需清理。原有测试保留，v0.1.0标签未变，新版本发布另行确认。
+
+配置密文加解密已统一到configcipher，auth-rpc仅保留启动层密钥来源解析，原v1:协议保持。该组件本次仅执行gofmt，未执行构建、测试、范例或实际密钥/密文联调；未新增测试、脚本、缓存或临时产物，无需清理，未提交或发布。
 
 后续开发仍按 [平台开发规则](docs/DEVELOPMENT_RULES.md) 先讨论方案，再修改实现；变更同步更新本指南及组件文档。开发过程的验证和清理事实按规则记录，但不把临时修复编号、被替代方案或过去的验证结果当作业务接入契约。

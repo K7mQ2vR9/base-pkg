@@ -41,7 +41,7 @@ RPC 将非法业务 metadata 转换为 **gRPC InvalidArgument**，公开方法�
 
 结构校验不证明调用方身份，也不证明 UID、角色或 IP 真实可信；原有认证回调、调用方信任与 HTTP 可信代理规则继续负责这些判断。
 
-白名单允许用户 ID 为 0 的匿名请求，但不豁免调用方认证，也不限制已认证用户访问。缺失/空 UID 由 Getter 视为 0，非白名单拒绝；携带无效 Token 或调用方认证失败时，白名单同样返回错误。完整约定见 [认证与匿名白名单](../appMiddleware/AUTH.md)。
+用户身份由API层校验。RPC入口不根据UID缺失、空或0判断是否允许调用；所有方法仍要求非空metadata、合法Trace和字段格式，项目GetWhitePath白名单只豁免business-code必填，非白名单缺少该字段返回Unauthenticated。UID作为业务上下文传递，不构成RPC登录准入条件。完整约定见 [HTTP认证与RPC准入](../appMiddleware/AUTH.md)。
 
 ## Getter 与 Setter
 

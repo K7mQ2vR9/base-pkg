@@ -82,7 +82,7 @@ func BuildAPI(restConf rest.RestConf, cfg app.ConfigAppServer,
 - 认证后用 `headInfo.GetTokenUid(ctx)`、`GetUserInfo(ctx)` 读取当前身份；扩展JSON仅在当前API请求内使用，不自动发送给RPC。
 - 下游调用传当前ctx。修改业务标识使用 `headInfo.SetBusinessCode` 的返回上下文，避免丢弃新分支；不要用Background替换请求ctx。
 
-服务状态组件、不同认证回调及RPC调用方认证详见 [认证说明](../appMiddleware/AUTH.md)。
+服务状态组件、API认证回调及RPC metadata准入详见 [认证说明](../appMiddleware/AUTH.md)。
 
 ## RPC调用与用户响应
 

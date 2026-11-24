@@ -16,12 +16,14 @@ Redis用 `NewRedisClient` 创建UniversalClient，请求命令使用ctx。node/c
 
 搜索每个请求创建本套 `model.NewEsModel`，复用服务级客户端。ES7与OpenSearch保持独立，不混用配置、Schema和错误；OpenSearch额外接收businessCode并按现有规则追加索引后缀。
 
-## 服务端认证接入
+## 服务端metadata准入接入
 
-服务端一元请求的处理顺序为：metadata/W3C检查 → 单值及UID/IP检查 → 取消检查 → 调用方认证 → 匿名白名单判断 → 业务方法。
+API负责Token及用户身份校验，RPC入口只做metadata/Trace协议及business-code准入，不根据用户ID决定是否放行。角色、菜单等业务权限判断继续由业务方法处理。
+
+调用顺序：metadata非空 → 合法W3C → 单值及UID/IP格式 → 取消检查 → GetWhitePath → 非白名单business-code必填 → 业务方法。
 
 ```go
-package service
+package middleware
 
 import (
     "context"
@@ -30,26 +32,24 @@ import (
     "google.golang.org/grpc"
 )
 
-// RPCAuthOption 接入业务提供的调用方认证，并明确可匿名的方法。
-// 白名单仅豁免用户必须登录，不跳过调用方、Trace或metadata校验。
-func RPCAuthOption(check appMiddleware.CheckRPCRequestFunc) (grpc.ServerOption, error) {
-    auth, err := appMiddleware.NewRpcAuthMiddleware(check)
-    if err != nil {
-        return nil, err
+// GetWhitePath 配置允许缺少business-code的方法，Trace和metadata不能豁免。
+func GetWhitePath(ctx context.Context) map[string]int {
+    return map[string]int{
+        "/catalog.CatalogService/ListPublic": 1,
     }
-    return auth.ServerOption(func(context.Context) map[string]int {
-        return map[string]int{
-            "/catalog.CatalogService/ListPublic": 1,
-        }
-    }), nil
+}
+
+// RPCAuthOption 安装平台协议校验，并使用本项目显式白名单。
+func RPCAuthOption() grpc.ServerOption {
+    return appMiddleware.NewRpcAuthMiddleware().ServerOption(GetWhitePath)
 }
 ```
 
-原生gRPC将返回选项传给 `grpc.NewServer(option)`，go-zero使用 `server.AddOptions(option)`；同一Server只设置一次主UnaryInterceptor。回调必须核实服务调用方及其携带的Token/身份，不能只凭正数UID认定可信。
+原生gRPC将选项传给grpc.NewServer，go-zero使用server.AddOptions；同一Server只设置一次主UnaryInterceptor，保证Trace校验先于原生Span。GetWhitePath是项目名单唯一入口，不从ServiceDesc自动添加方法；nil或空名单表示没有business-code豁免。
 
-缺少有效traceparent直接返回InvalidArgument，即使方法在白名单也不放行；UID缺失/空/0为匿名，仅白名单允许。身份或权限错误不能被白名单吞掉。后台任务无最终用户身份时，需要在服务契约中明确其调用方认证和匿名方法范围。
+缺少metadata/traceparent、Trace冲突或字段格式错误返回InvalidArgument，包括白名单；非白名单business-code为空返回Unauthenticated。UID缺失、空、0或合法正数不参与登录判断，UID/IP非法格式仍按协议拒绝。metadata和业务标识不是用户或服务身份凭证，本层不提供JWT/服务凭证验证。
 
-当前封装以一元RPC为范围，不把其认证、错误映射与调用预算自动视为覆盖流式RPC。完整规则见 [服务端认证](../appMiddleware/AUTH.md)。
+当前封装只覆盖一元RPC。NewRpcAuthMiddleware已改为无参数、单返回值，旧CheckRPCRequestFunc和用户认证回调删除；新接口尚未包含在已发布v0.1.0中，本地工作区可用，独立消费者需要发布新版本后更新依赖。完整规则见 [HTTP认证与RPC准入](../appMiddleware/AUTH.md)。
 
 ## 下游调用、metadata和错误
 

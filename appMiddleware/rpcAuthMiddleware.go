@@ -2,7 +2,6 @@ package appMiddleware
 
 import (
 	"context"
-	"errors"
 	"runtime/debug"
 
 	"github.com/K7mQ2vR9/base-pkg/headInfo"
@@ -14,38 +13,31 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// CheckRPCRequestFunc 校验 RPC 调用方，ctx 中可读取 metadata 或传输层身份。
-// 所有方法（含白名单）均调用；返回 nil 表示调用方可信，拒绝认证及权限不足返回对应错误。
-// 业务须核实调用方及其携带的 Token/用户身份，匿名返回 nil；是否必须登录由白名单规则判断。
-type CheckRPCRequestFunc func(ctx context.Context, fullMethod string) error
+// RpcAuthMiddleware 仅执行RPC metadata准入和链路协议检查，不校验用户登录、JWT或服务身份。
+// 所有方法要求非空metadata和合法Trace；白名单只豁免business-code必填，API另行校验用户身份。
+type RpcAuthMiddleware struct{}
 
-// RpcAuthMiddleware 在链路上下文就绪后校验所有方法的调用方，白名单仅豁免用户必须登录的要求。
-type RpcAuthMiddleware struct {
-	check CheckRPCRequestFunc
-}
-
-// PathWhiteHandle 返回允许匿名用户的方法列表，支持精确路径和以 * 结尾的路径前缀。
-// 不豁免链路、metadata 或调用方认证；配置和匹配方式保持原样。
+// PathWhiteHandle 返回豁免business-code必填的方法列表，nil或空名单表示不豁免任何方法。
+// map值不参与判断，支持完整方法名及以*结尾的路径前缀；不豁免metadata、Trace及字段格式校验。
 type PathWhiteHandle func(ctx context.Context) map[string]int
 
-// NewRpcAuthMiddleware 校验认证回调，缺少回调时返回初始化错误。
-func NewRpcAuthMiddleware(check CheckRPCRequestFunc) (*RpcAuthMiddleware, error) {
-	if check == nil {
-		return nil, errors.New("RPC authentication checker is required")
-	}
-	return &RpcAuthMiddleware{check: check}, nil
+// NewRpcAuthMiddleware 创建无状态的RPC准入组件，不接收用户认证回调，也不按UID决定放行。
+// business-code必填豁免在ServerOption中通过各项目自己的GetWhitePath显式配置。
+func NewRpcAuthMiddleware() *RpcAuthMiddleware {
+	return &RpcAuthMiddleware{}
 }
 
 // ServerOption 在原生 gRPC 链路拦截器前校验 W3C 上下文与业务 metadata 的单值/UID/IP 规则。
 // 缺失或非法链路、已知业务字段重复或格式非法均直接拒绝，包括公开方法。
 // 入站 Trace 与已有活动链路不一致同样返回 InvalidArgument；相同则保留当前 Span，不生成新 ID。
+// 协议检查成功后，非白名单缺少business-code返回Unauthenticated；UID缺失、空或0不构成登录拒绝。
 // go-zero 使用 server.AddOptions(auth.ServerOption(white))；同一 Server 仅设置一次主 UnaryInterceptor。
 func (m *RpcAuthMiddleware) ServerOption(getPathWhite PathWhiteHandle) grpc.ServerOption {
 	return grpc.UnaryInterceptor(m.handle(getPathWhite))
 }
 
-// handle 要求全部调用携带 metadata 和有效 W3C 链路；业务字段校验后先认证调用方，再判断匿名白名单。
-// 业务错误统一编码为标准 gRPC 状态和错误详情。
+// handle 先统一校验metadata和W3C，再用白名单决定是否要求非空business-code。
+// UID仍可作为上下文传递并接受格式校验，但不参与用户身份鉴权；业务错误映射保持原规则。
 func (m *RpcAuthMiddleware) handle(getPathWhite PathWhiteHandle) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 		defer func() {
@@ -75,29 +67,13 @@ func (m *RpcAuthMiddleware) handle(getPathWhite PathWhiteHandle) grpc.UnaryServe
 			return nil, xcode.ToGRPCStatus(err).Err()
 		}
 
-		// 调用方认证与最终用户是否登录分别判断，白名单同样不能绕过调用方认证。
-		if m.check == nil {
-			logc.Error(ctx, "RPC authentication checker is missing")
-			return nil, status.Error(codes.Internal, "Internal Server Error")
-		}
-		if authErr := m.check(ctx, info.FullMethod); authErr != nil {
-			logc.Errorf(ctx, "RPC authentication failed: %v", authErr)
-			authStatus := xcode.ToGRPCStatus(authErr)
-			switch authStatus.Code() {
-			case codes.PermissionDenied:
-				return nil, status.Error(codes.PermissionDenied, "No permission")
-			case codes.Canceled, codes.DeadlineExceeded, codes.Unavailable:
-				return nil, authStatus.Err()
-			default:
-				return nil, status.Error(codes.Unauthenticated, "Authentication failed.")
-			}
-		}
 		var white map[string]int
 		if getPathWhite != nil {
 			white = getPathWhite(ctx)
 		}
-		if headInfo.GetTokenUid(ctx) == 0 && !isWhitelistedPath(info.FullMethod, white) {
-			return nil, status.Error(codes.Unauthenticated, "User not login.")
+		// 只按项目显式名单豁免业务标识，不将用户ID或JWT当作此层的准入条件。
+		if !isWhitelistedPath(info.FullMethod, white) && headInfo.GetBusinessCode(ctx) == "" {
+			return nil, status.Error(codes.Unauthenticated, "business-code is required")
 		}
 
 		resp, err = handler(ctx, req)

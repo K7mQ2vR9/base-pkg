@@ -46,7 +46,7 @@ Keepalive 不是健康检查，需与服务端和代理的 PING 策略配合。�
 
 底层沿用当前 go-zero 的默认明文传输配置，本轮没有增加 TLS 或身份凭证配置；应用既有 metadata 和认证协议继续使用。
 
-服务端白名单仅豁免用户必须登录的要求（允许UID=0），仍执行 Trace、metadata 和调用方认证；非白名单要求已核实的正数 UID。调用方认证失败或携带无效 Token 时不可因白名单而放行。具体规则及服务端接入见 [认证与匿名白名单](../appMiddleware/AUTH.md)，后台无用户任务需明确其匿名方法范围。
+RPC服务端不按UID判断用户登录，不校验JWT或服务凭证。所有方法要求非空metadata及合法Trace，已知字段仍做格式校验；项目GetWhitePath只豁免business-code必填，非白名单缺少该字段返回Unauthenticated。用户身份由API校验，具体业务权限由对应Logic处理。新服务端构造接口尚未发布到v0.1.0，详情见 [HTTP认证与RPC准入](../appMiddleware/AUTH.md)。
 
 ## 初始化与独立调用范例
 

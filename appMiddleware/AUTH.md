@@ -1,8 +1,8 @@
-# 认证与匿名白名单
+# HTTP认证与RPC准入白名单
 
 白名单配置、接口和匹配方式保持不变：`map[string]int`，值不参与判断，支持精确路径和以 `/` 开头、尾部 `*` 的字符串前缀匹配。例如 `/public` 不匹配 `/public/child`，`/open*` 仍匹配 `/open/item` 和 `/opener`。运行中不要并发修改传入的白名单 map。
 
-白名单只豁免“必须登录”，请求头、正文、解密、认证和已接入的服务状态检查均按各自规则执行；不会因为路径在白名单中而吞掉错误。
+HTTP白名单只豁免“必须登录”，请求头、正文、解密、认证和已接入的服务状态检查均按各自规则执行。RPC采用独立的metadata准入规则，白名单只豁免business-code必填，用户身份由API层校验。
 
 ## HTTP 认证
 
@@ -79,21 +79,32 @@ server 使用 `app.NewServerWithCORS` 创建，保留 Trace 和单值业务头�
 
 有效 CORS 预检仍由 CORS 中间件返回204，不当作需要登录的业务调用；入口 Trace/请求头校验照常执行。自定义 net/http 装配需要显式接入这些入口组件，单独使用认证组件不会自动补齐正文、请求头或状态检查。
 
-## RPC 调用方认证与用户登录
+## RPC metadata准入与项目白名单
 
-RPC 的处理顺序为：
+API负责用户Token及登录身份校验；RPC入口不按UID是否缺失、是否为0或是否为正数决定放行，也不校验JWT或服务凭证。角色、菜单等业务权限判断仍保留在对应业务Logic中。
+
+RPC处理顺序为：
 
 ```text
-metadata/Trace → 业务字段校验 → 取消检查 → 调用方认证
-→ 白名单/用户登录判断 → 业务方法
+非空metadata → 合法W3C链路 → 已知字段格式 → 取消检查
+→ 项目GetWhitePath → 非白名单要求business-code → 业务方法
 ```
 
-`CheckRPCRequestFunc` 对所有方法执行，包括白名单。该回调负责核实服务调用方及其携带的 Token/用户身份；不得只凭一个客户端传入的正数 UID 认定可信。回调通过后，`headInfo.GetTokenUid(ctx)>0` 可进入业务；UID缺失、空或0均视为匿名，仅白名单允许。重复/负数/非法 UID 先按已有 metadata 规则拒绝。后台无用户的服务任务应显式配置可匿名访问的方法。
+| 情况 | 白名单 | 非白名单 |
+|---|---|---|
+| metadata缺失或为空 | InvalidArgument | InvalidArgument |
+| traceparent缺失、非法或与活动链路冲突 | InvalidArgument | InvalidArgument |
+| 已知字段重复或UID/IP格式非法 | InvalidArgument | InvalidArgument |
+| 协议校验成功，business-code缺失或空字符串 | 放行 | Unauthenticated |
+| 协议校验成功，business-code非空 | 放行 | 放行 |
+| UID缺失、空、0或合法正数 | 不参与登录判断 | 不参与登录判断 |
 
-携带错误 Token、调用方未通过认证、权限不足、取消或超时等错误，白名单同样返回错误。现有错误映射保留；非白名单匿名请求返回 gRPC Unauthenticated，由公共客户端恢复为业务401。白名单回调在调用方认证通过后调用，认证失败时不执行白名单及业务。
+UID/IP格式检查属于传输协议检查，不代表验证用户身份。metadata及business-code的存在也不构成密码学调用方身份验证。API继续执行自己的Token、用户及HTTP白名单规则，不因本次RPC调整放宽。
+
+名单只由项目的GetWhitePath显式配置，不从ServiceDesc自动生成，不自动将所有方法加入名单。nil回调或空map表示所有方法都要求business-code；map值不参与判断。完整方法名包括proto服务名和方法名，大小写以生成代码中的FullMethod为准。
 
 ```go
-package service
+package middleware
 
 import (
     "context"
@@ -102,18 +113,21 @@ import (
     "google.golang.org/grpc"
 )
 
-// RPCAuthOption 接入所有方法均执行的调用方认证，并声明可匿名的方法。
-func RPCAuthOption(check appMiddleware.CheckRPCRequestFunc) (grpc.ServerOption, error) {
-    auth, err := appMiddleware.NewRpcAuthMiddleware(check)
-    if err != nil {
-        return nil, err
+// GetWhitePath 只配置允许缺少business-code的RPC方法，仍要求metadata和合法Trace。
+func GetWhitePath(ctx context.Context) map[string]int {
+    return map[string]int{
+        "/catalog.CatalogService/ListPublic": 1,
     }
-    return auth.ServerOption(func(context.Context) map[string]int {
-        return map[string]int{
-            "/catalog.CatalogService/ListPublic": 1,
-        }
-    }), nil
+}
+
+// RPCAuthOption 接入本项目显式名单，RPC入口不判断用户登录。
+func RPCAuthOption() grpc.ServerOption {
+    return appMiddleware.NewRpcAuthMiddleware().ServerOption(GetWhitePath)
 }
 ```
 
-原生 gRPC 使用 `grpc.NewServer(option)`，go-zero 使用 `server.AddOptions(option)`。同一 Server 只设置一次主 UnaryInterceptor。API 的用户扩展 JSON 不自动传入 RPC；用户 ID、语言及统一 Trace 继续沿用现有 metadata 协议。
+原生gRPC使用grpc.NewServer(option)，go-zero使用server.AddOptions(option)，同一Server只设置一次主UnaryInterceptor，使Trace校验先于原生Span。其他拦截器可继续按普通链追加。
+
+当前NewRpcAuthMiddleware无参数、只返回组件指针；已删除CheckRPCRequestFunc、认证回调和UID登录分支，不保留旧构造签名包装。该接口调整尚未发布到v0.1.0，本地工作区可使用；独立消费者须等待新版本发布并同步依赖后接入。
+
+API扩展用户JSON不自动进入RPC；用户ID只作为业务上下文传递，语言、Trace和其他metadata继续沿用原协议，错误仍使用标准gRPC状态及平台详情映射。
