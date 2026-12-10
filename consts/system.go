@@ -1,7 +1,7 @@
 package consts
 
 // HTTP 自定义业务头与 RPC metadata 统一使用小写中划线，不读取下划线旧名或其他别名。
-// 此处只定义传输字段名，JSON 标签与 Go 字段名按各自的数据协议保持不变。
+// 此处只定义传扣减字段名，JSON 标签与 Go 字段名按各自的数据协议保持不变。
 const (
 	// HeaderToken 为项目认证令牌的 HTTP 头及 RPC metadata 名称。
 	HeaderToken = "authorization-jwt"
@@ -17,7 +17,7 @@ const (
 	TokenUidRole = "token-uid-role"
 	// Version 为客户端版本，单词名称无需分隔符。
 	Version = "version"
-	// Source 为来源终端，单词名称无需分隔符。
+	// Source 为来源终端，非空请求值只允许PC、H5、IOS、Android，严格区分大小写。
 	Source = "source"
 	// ReqPath 为 API 请求路径的 RPC metadata 名称。
 	ReqPath = "req-path"
@@ -38,9 +38,14 @@ const (
 )
 
 const (
-	APP     = "APP"
-	IOS     = "IOS"
+	// APP 仅为IOS/Android的终端汇总结果，不允许作为请求source。
+	APP = "APP"
+	// IOS 为iOS客户端的source原值，大小写固定。
+	IOS = "IOS"
+	// Android 为Android客户端的source原值，大小写固定。
 	Android = "Android"
-	PC      = "PC"
-	H5      = "H5"
+	// PC 为电脑网页端的source原值，大小写固定。
+	PC = "PC"
+	// H5 为移动网页端的source原值，大小写固定。
+	H5 = "H5"
 )

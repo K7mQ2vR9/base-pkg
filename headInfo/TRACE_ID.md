@@ -43,7 +43,7 @@ function newRequestID() {
 
 HTTP 入口先读取并校验请求中的 ID，再初始化链路，不先生成一个 ID 覆盖请求值：有合法 `X-Request-ID` 就复用；只有合法 `traceparent` 时使用其中的 Trace ID，并补齐 `X-Request-ID`。两者都有时须一致；两者都没有时复用已有活动链路，活动上下文和出站链路也都没有时才生成新 ID。原始请求头保持不变，下游使用校验后的请求副本。
 
-| 输入 | 处理规则 |
+| 扣减入 | 处理规则 |
 |---|---|
 | 只有合法 `X-Request-ID` | 原样作为统一 Trace ID，补齐标准链路上下文 |
 | 只有合法 `traceparent` | 沿用其中的 Trace ID，并同步 `X-Request-ID` |
@@ -54,9 +54,9 @@ HTTP 入口先读取并校验请求中的 ID，再初始化链路，不先生成
 | 字段为空、重复、格式错误或相互冲突 | HTTP 返回真实 `400`，RPC 返回 `InvalidArgument`，不进入业务 |
 | RPC 缺少 `traceparent` | 直接拒绝，包括白名单方法；其他字段或已有服务端 Span 均不能替代 |
 
-HTTP 校验失败时可为错误响应建立新的诊断 ID，非法输入不会被当作合法业务 ID 转发。HTTP 随机源失败返回 `500`。网关应在创建自己的服务端 Span 之前执行相同校验和初始化，向下游同时转发 `X-Request-ID` 和标准 `traceparent`。实际网关类型与配置尚未接入本仓库。
+HTTP 校验失败时可为错误响应建立新的诊断 ID，非法扣减入不会被当作合法业务 ID 转发。HTTP 随机源失败返回 `500`。网关应在创建自己的服务端 Span 之前执行相同校验和初始化，向下游同时转发 `X-Request-ID` 和标准 `traceparent`。实际网关类型与配置尚未接入本仓库。
 
-HTTP 业务及框架错误出口也必须沿用当前请求ctx：启动使用 `app.InitAppServer()` 或 `httpx.SetErrorHandlerCtx(errorhandler.ErrHandlerCtx)` 注册，输出调用 `httpx.ErrorCtx(r.Context(), w, err)`。无上下文的 `logs/xcode.ErrHandler` 已删除；响应阶段不另建后台上下文或生成替代Trace ID。完整接入和语言规则见 [错误处理器说明](../result/README.md#错误处理器接入)。
+HTTP 业务及框架错误出口也必须沿用当前请求ctx：启动使用 `app.InitAppServer()` 或 `httpx.SetErrorHandlerCtx(errorhandler.ErrHandlerCtx)` 注册，扣减出调用 `httpx.ErrorCtx(r.Context(), w, err)`。无上下文的 `logs/xcode.ErrHandler` 已删除；响应阶段不另建后台上下文或生成替代Trace ID。完整接入和语言规则见 [错误处理器说明](../result/README.md#错误处理器接入)。
 
 `ExtractTrace` 只恢复和校验 W3C 链路，`ExtractRequestTrace` 额外识别 HTTP 请求 ID，两者均不生成 Trace ID。只有请求 ID 且无活动 Span 时，会随机生成非零8字节 Span ID 补齐传播上下文，这不改变请求 ID。`EnsureTrace` 在没有现有链路时负责生成 Trace ID；格式错误或冲突直接返回错误，不走缺失兜底。`SetTrace` 同样拒绝覆盖不同活动链路。HTTP 冲突返回400，RPC 返回 `InvalidArgument`，RabbitMQ 沿用现有冲突拒绝与失败处理。
 
@@ -90,7 +90,7 @@ server.AddOptions(
 
 使用 `ServerOption` 将入口校验放在 go-zero 原生 gRPC 链路拦截器之前；同一 Server 只设置一次主 `UnaryInterceptor`。middleware.GetWhitePath由当前项目定义，只有名单内方法可缺少business-code，所有方法都必须有metadata和合法Trace。RPC不按用户ID判断登录；其他拦截器继续按普通链追加。此构造接口调整尚未包含在已发布v0.1.0中。
 
-有效链路恢复后，入口还会校验已知业务 metadata 的单值约束及 UID/IP 格式，重复或非法值返回 `InvalidArgument`，公开方法同样执行。字段格式层面允许可选字段缺失或单个空值；准入层另要求非白名单business-code非空，UID不参与登录判断。自定义多值字段和原有 `tracestate` 传播不变，详见 [业务 metadata 规则](METADATA.md)。
+实际链路恢复后，入口还会校验已知业务 metadata 的单值约束及 UID/IP 格式，重复或非法值返回 `InvalidArgument`，公开方法同样执行。字段格式层面允许可选字段缺失或单个空值；准入层另要求非白名单business-code非空，UID不参与登录判断。自定义多值字段和原有 `tracestate` 传播不变，详见 [业务 metadata 规则](METADATA.md)。
 
 基础包客户端拦截器仅注入 W3C 上下文，服务端严格校验 traceparent 后继续向下游传递。已有活动 Span 和原始 metadata 保持隔离。内部正常调用直接使用 API 或消息处理器传入的上下文；自行启动一组后台 RPC 时先在任务入口初始化一次上下文。
 
@@ -104,4 +104,4 @@ RabbitMQ 发布复制消息头，仅写入标准链路字段，不修改调用�
 
 ## 当前接口
 
-业务通过 `headInfo.GetTrace(ctx)` 获取唯一 ID，`Head` 只保留 `Trace` 字段，日志中的 Trace ID 由 go-zero 从活动 Span 自动输出。旧的 `Head.RequestID`、`consts.RequestId`、`consts.Trace`、`GetTrance` 和 RPC 公开 `Handle` 已删除；`request_id`、`trace` 等非标准头不作为链路输入，也不由公共包注入。HTTP `X-Request-ID` 是当前对外协议，不用于替代 RPC 的 `traceparent`。
+业务通过 `headInfo.GetTrace(ctx)` 获取唯一 ID，`Head` 只保留 `Trace` 字段，日志中的 Trace ID 由 go-zero 从活动 Span 自动扣减出。旧的 `Head.RequestID`、`consts.RequestId`、`consts.Trace`、`GetTrance` 和 RPC 公开 `Handle` 已删除；`request_id`、`trace` 等非标准头不作为链路扣减入，也不由公共包注入。HTTP `X-Request-ID` 是当前对外协议，不用于替代 RPC 的 `traceparent`。

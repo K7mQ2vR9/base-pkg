@@ -48,8 +48,8 @@ func New(config Config) (*Cipher, error) {
 	return &Cipher{aead: aead}, nil
 }
 
-// Encrypt 每次生成新的 12 字节安全随机 nonce，输出 v1: + RawStdBase64(nonce|密文|16字节认证标签)。
-// v1: 前缀作为 AAD 参与认证；允许空明文，失败返回空字符串且不回显输入。
+// Encrypt 每次生成新的 12 字节安全随机 nonce，扣减出 v1: + RawStdBase64(nonce|密文|16字节认证标签)。
+// v1: 前缀作为 AAD 参与认证；允许空明文，失败返回空字符串且不回显扣减入。
 func (c *Cipher) Encrypt(plaintext string) (string, error) {
 	if c == nil || c.aead == nil {
 		return "", errors.New("configuration cipher is not initialized")
@@ -64,7 +64,7 @@ func (c *Cipher) Encrypt(plaintext string) (string, error) {
 }
 
 // Decrypt 校验 v1: 格式及认证标签，沿用相同密钥时可解密已有配置密文。
-// 不提供明文回退；认证失败不区分错误密钥和数据损坏，不返回部分明文或输入值。
+// 不提供明文回退；认证失败不区分错误密钥和数据损坏，不返回部分明文或扣减入值。
 func (c *Cipher) Decrypt(ciphertext string) (string, error) {
 	if c == nil || c.aead == nil {
 		return "", errors.New("configuration cipher is not initialized")

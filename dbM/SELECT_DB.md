@@ -20,7 +20,7 @@ NewSelectDb(ctx context.Context, config []SelectDbConfig) (*SelectDb, error)
 
 ## 状态与错误
 
-| 状态或输入 | `GetDb` 结果 |
+| 状态或扣减入 | `GetDb` 结果 |
 |---|---|
 | `ctx == nil` | 返回上下文必填错误 |
 | 请求已取消或超时 | 返回 `ctx.Err()`，优先于管理器状态校验 |

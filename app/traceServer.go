@@ -28,7 +28,7 @@ type ServerHandlerConfig struct {
 // NewServerWithCORS 创建统一请求 ID 的 API Server，并校验当前实例的独立 CORS 配置。
 // 入口校验先于 go-zero 原生链路、日志和业务中间件，最外层统一正常与错误响应的 CORS 头。
 // Trace 就绪后先校验单值业务头，失败返回统一 400，正文、解密及认证均不执行。
-// 原生 MaxBytes 启用时提前为声明长度超限输出统一 413；实际读取限制由 ApiUseMiddleware 装配。
+// 原生 MaxBytes 启用时提前为声明长度超限扣减出统一 413；实际读取限制由 ApiUseMiddleware 装配。
 // CORS 零值允许任意来源且关闭凭证；开启凭证须配置精确来源，配置非法时返回初始化错误。
 // handlerConfig 最多一项，省略或零值使用默认 404/405；传入多项返回初始化错误。
 // 不接受 rest.RunOption；路由与 CORS 由包内统一装配，避免调用方覆盖入口校验。
@@ -59,7 +59,7 @@ func NewServerWithCORS(config rest.RestConf, corsConfig appMiddleware.CORSConfig
 // 仅供 NewServerWithCORS 内部调用，base 为 nil 时使用默认路由；CORS 配置非法时返回初始化错误。
 // samplingRate 对应 RestConf.Telemetry.Sampler：0 不采样、1 全采样；已有 W3C 上下文沿用原决定。
 // maxContentLength 单位为字节，最多一项，省略默认 1 MiB；原生 MaxBytes 未启用时传 0。
-// 此处仅预检查声明长度并输出带 Trace 的统一 413，实际读取上限由 ApiUseMiddleware 的 RequestBody 配置负责。
+// 此处仅预检查声明长度并扣减出带 Trace 的统一 413，实际读取上限由 ApiUseMiddleware 的 RequestBody 配置负责。
 func withRequestTraceCORSRouter(base httpx.Router, samplingRate float64, config appMiddleware.CORSConfig, maxContentLength ...int64) (rest.RunOption, error) {
 	if len(maxContentLength) > 1 {
 		panic("only one native Content-Length limit is allowed")

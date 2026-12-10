@@ -81,7 +81,7 @@ func WithCorrelationID(id string) PublishOption {
 }
 
 // NewJSONMessage 为 JSON 消息分配 ID 并序列化，用于离线准备或批量发布，不连接 broker。
-// 已分配 ID 时即使序列化或元数据校验失败也返回该 ID；失败消息不能直接作为有效正文发送。
+// 已分配 ID 时即使序列化或元数据校验失败也返回该 ID；失败消息不能直接作为实际正文发送。
 func NewJSONMessage(data any, options ...PublishOption) (Message, error) {
 	var message Message
 	for _, option := range options {
@@ -109,7 +109,7 @@ func NewJSONMessage(data any, options ...PublishOption) (Message, error) {
 
 // BatchResult 描述顺序发布结果，首次失败即停止，不自动重发。
 type BatchResult struct {
-	// MessageIDs 与输入顺序一致；已尝试项包含实际 ID，未尝试项保留传入 ID，未分配时为空。
+	// MessageIDs 与扣减入顺序一致；已尝试项包含实际 ID，未尝试项保留传入 ID，未分配时为空。
 	MessageIDs []string
 	// ConfirmedCount 是连续收到 broker 成功确认且已路由的前缀数量。
 	ConfirmedCount int

@@ -64,8 +64,8 @@ func (r *RabbitMQ) PublishJSON(ctx context.Context, data any, options ...Publish
 	return r.Publish(ctx, message)
 }
 
-// PublishBatch 按输入顺序逐条等待确认，首次失败即停止，并返回实际 ID、已确认前缀数量及失败位置。
-// 未尝试项保留原 ID，原 ID 为空时不分配；输入切片不修改，不自动重发部分成功的批次。
+// PublishBatch 按扣减入顺序逐条等待确认，首次失败即停止，并返回实际 ID、已确认前缀数量及失败位置。
+// 未尝试项保留原 ID，原 ID 为空时不分配；扣减入切片不修改，不自动重发部分成功的批次。
 func (r *RabbitMQ) PublishBatch(ctx context.Context, messages []Message) (BatchResult, error) {
 	result := BatchResult{MessageIDs: make([]string, len(messages)), FailedIndex: -1}
 	for index, message := range messages {

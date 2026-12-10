@@ -146,13 +146,13 @@ nil 数据编码为 JSON `null`。编码失败保留标准 JSON 错误链，且�
 | `errors.As(err, &netError)`、`netError.Timeout()` | TCP、TLS、响应头等阶段超时也可通过 net.Error 识别 |
 | `errors.Is(err, commonTool.ErrHTTPClientClosed)` | 客户端已关闭 |
 
-同一错误可以同时包含状态码、读取错误、超限或关闭错误，使用 errors.Is/As，不匹配错误字符串。即使正文已完整读取，关闭正文失败时仍返回错误，因此 BodyComplete=true 不代表 err=nil。网络、TLS 和 JSON 错误链保留，公开错误文本不直接输出 URL、凭证、请求头值或服务端正文。
+同一错误可以同时包含状态码、读取错误、超限或关闭错误，使用 errors.Is/As，不匹配错误字符串。即使正文已完整读取，关闭正文失败时仍返回错误，因此 BodyComplete=true 不代表 err=nil。网络、TLS 和 JSON 错误链保留，公开错误文本不直接扣减出 URL、凭证、请求头值或服务端正文。
 
 超限检测最多读取上限加一个字节，不无限 drain 剩余内容；读取、失败状态和取消均释放正文。默认自动 gzip 解压时按解压后大小计数，手动指定编码后的处理由业务负责。
 
 ## 请求头、链路与重发
 
-调用方请求头会被复制并规范头名称大小写，不修改原 map 或多值切片。需要 Host 覆盖时设置一个非空 Host 头，工具写入标准库的 Request.Host；Content-Length 等传输控制字段由标准库根据正文管理。调用期间不要从另一个 goroutine 并发修改同一传入 map。
+调用方请求头会被复制并规范头名称大小写，不修改原 map 或多值切片。需要 Host 覆盖时设置一个非空 Host 头，工具写入标准库的 Request.Host；Content-Length 等传扣减控制字段由标准库根据正文管理。调用期间不要从另一个 goroutine 并发修改同一传入 map。
 
 工具沿用 ctx 的取消、截止时间和已有值，不自行生成或注入 Trace ID；跨 HTTP 传递已有统一 ID 时由业务显式设置请求头。API/RPC 的当前上下文应继续使用，不能换成 Background：
 
@@ -178,7 +178,7 @@ func GetForRequest(ctx context.Context, client *commonTool.HTTPClient, url strin
 
 完整 ID 规则见 [统一请求 ID](../headInfo/TRACE_ID.md)。是否把链路头发给某个外部接口由业务决定。
 
-客户端不自动跟随重定向，3xx 连同 Location 返回业务，避免 POST 被自动改为 GET 或重复发送。工具不增加业务重试循环，POST 不提供已发送正文的自动重建或重放，即使有 Idempotency-Key 也不增加业务重试。尚未发送请求时的底层连接恢复仍由标准库控制，GET 也保留标准库自身的连接恢复行为，均受同一次调用总预算限制。传输失败不证明服务端未处理请求，写操作按业务稳定标识保证幂等。
+客户端不自动跟随重定向，3xx 连同 Location 返回业务，避免 POST 被自动改为 GET 或重复发送。工具不增加业务重试循环，POST 不提供已发送正文的自动重建或重放，即使有 Idempotency-Key 也不增加业务重试。尚未发送请求时的底层连接恢复仍由标准库控制，GET 也保留标准库自身的连接恢复行为，均受同一次调用总预算限制。传扣减失败不证明服务端未处理请求，写操作按业务稳定标识保证幂等。
 
 ## 关闭
 

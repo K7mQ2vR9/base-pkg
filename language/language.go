@@ -13,7 +13,7 @@ func TranslateMessage(message, locale string) string {
 }
 
 // SwitchLanguage 在响应编码时自动翻译匹配的字符串值，不修改字段名或原始对象。
-// 仅保护名为 id/code（大小写不敏感）的直接字符串值；保留 JSON 标签、数字精度和自定义序列化。
+// 仅保护名为 id/code/status（大小写不敏感）的直接字符串值；保留 JSON 标签、数字精度和自定义序列化。
 // string 和 []byte 保留原类型以供 AES 使用；[]byte 不翻译，未知语言或未加载时原样返回。
 func SwitchLanguage(data any, locale string) any {
 	dictionary := dictionaryFor(locale)
@@ -77,7 +77,8 @@ func (rewrite *jsonTranslation) value(protected bool) error {
 					return err
 				}
 				name := key.(string)
-				protectedChild = strings.EqualFold(name, "id") || strings.EqualFold(name, "code")
+				// status为前端协议判断使用的机器状态，和id/code一样保留原值；StatusLabel等展示字段仍自动翻译。
+				protectedChild = strings.EqualFold(name, "id") || strings.EqualFold(name, "code") || strings.EqualFold(name, "status")
 			}
 			if err := rewrite.value(protectedChild); err != nil {
 				return err

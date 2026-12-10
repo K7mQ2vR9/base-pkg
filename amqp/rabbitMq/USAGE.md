@@ -172,7 +172,7 @@ func PrepareAndPublish(ctx context.Context, client *rabbitmq.RabbitMQ, data any,
 
 ## 批量部分成功及恢复
 
-`BatchResult.MessageIDs` 对应输入顺序；已尝试项包含实际 ID，未尝试项保留原 ID，未分配时为空。`ConfirmedCount` 是已收到 broker 成功确认且已路由的连续前缀数量；`FailedIndex` 从 0 开始，全部成功或批次初始化失败时为 -1。**失败那条消息可能已被接收，特别是 `ErrPublishUnknown`；其后的消息在本次调用中尚未尝试。** 重发时跳过已确认的前缀，并保留失败消息的 ID。
+`BatchResult.MessageIDs` 对应扣减入顺序；已尝试项包含实际 ID，未尝试项保留原 ID，未分配时为空。`ConfirmedCount` 是已收到 broker 成功确认且已路由的连续前缀数量；`FailedIndex` 从 0 开始，全部成功或批次初始化失败时为 -1。**失败那条消息可能已被接收，特别是 `ErrPublishUnknown`；其后的消息在本次调用中尚未尝试。** 重发时跳过已确认的前缀，并保留失败消息的 ID。
 
 批量 JSON 可以先逐条调用 `NewJSONMessage`，再把得到的 `[]Message` 交给 `PublishBatch`。以下恢复函数同时适用于未提前分配 ID 的字节消息：
 
@@ -214,8 +214,8 @@ func PublishWithResume(ctx context.Context, client *rabbitmq.RabbitMQ, messages 
 - `RetryCount` 首次为 0，表示本包业务重试次数。`Redelivered` 是 broker 重新投递提示，两者不同，均不能替代幂等处理。
 - `Exchange`、`RoutingKey` 是当前投递来源，仅供消费读取。发布目标由客户端 Config 决定，设置这些消费字段不会覆盖发送目标。
 - `DecodeJSON` 采用标准 JSON 解码语义，不做业务字段校验。回调返回的标准 JSON 语法、字段类型或解码目标错误默认直接归档；自定义解码器的其他错误默认重试。业务参数无效可返回 `Permanent(err)`，需要覆盖默认分类时返回 `Retryable(err)`，仍受最大重试次数限制。完整范例见 [消费错误处理说明](ERROR_HANDLING.md)。
-- 不调用 ACK/NACK。回调在处理时限内返回 nil 且生命周期有效时，框架单条 ACK；失败转存获得 broker 确认后才 ACK。
-- 终态失败先定向发送失败队列，确认后再发送通知队列，两份都确认且生命周期有效才 ACK。任一步失败不 ACK；两次发送非原子，部分成功后的重投可能重复归档或通知，详见 [双份投递与确认](README.md#失败归档与通知的投递确认)。
+- 不调用 ACK/NACK。回调在处理时限内返回 nil 且生命周期实际时，框架单条 ACK；失败转存获得 broker 确认后才 ACK。
+- 终态失败先定向发送失败队列，确认后再发送通知队列，两份都确认且生命周期实际才 ACK。任一步失败不 ACK；两次发送非原子，部分成功后的重投可能重复归档或通知，详见 [双份投递与确认](README.md#失败归档与通知的投递确认)。
 - 每次处理有独立的 HandlerTimeout，默认 30s。使用传入的 ctx 调用数据库、Redis、HTTP 和 RPC。超时后返回 nil 也按失败处理；回调结束后 ctx 取消，不用于回调外的后台任务。
 - `Consume` 的返回值只表示订阅初始化；处理器的后续错误通过日志、Span、重试和失败队列观察。不响应取消的处理器仍会占用原 worker。
 

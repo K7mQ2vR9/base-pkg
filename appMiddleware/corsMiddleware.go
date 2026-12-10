@@ -18,7 +18,7 @@ func NewCorsMiddleware() *CorsMiddleware {
 	return &CorsMiddleware{}
 }
 
-// Handle 应在 Trace/单值头校验后执行；有效 OPTIONS 返回204，其他请求沿用原业务流程。
+// Handle 应在 Trace/单值头校验后执行；实际 OPTIONS 返回204，其他请求沿用原业务流程。
 func (m *CorsMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, bound := r.Context().Value(corsPolicyKey{}).(*corsPolicy); !bound {

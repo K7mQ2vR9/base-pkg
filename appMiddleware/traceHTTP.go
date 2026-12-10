@@ -29,7 +29,7 @@ func EnsureRequestTrace(next http.HandlerFunc) http.HandlerFunc {
 			if errors.Is(err, headInfo.ErrTraceInvalid) || errors.Is(err, headInfo.ErrTraceConflict) {
 				code, message = http.StatusBadRequest, err.Error()
 			}
-			// 非法输入不会被转发；错误响应使用已有链路或新建诊断 ID，便于排查入口校验失败。
+			// 非法扣减入不会被转发；错误响应使用已有链路或新建诊断 ID，便于排查入口校验失败。
 			ctx, _ = headInfo.EnsureTrace(r.Context())
 			setCORSHeaders(w.Header(), r)
 			if id := headInfo.GetTrace(ctx); id != "" {

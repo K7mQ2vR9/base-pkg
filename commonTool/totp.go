@@ -33,7 +33,7 @@ var (
 	ErrInvalidTOTPSecret = errors.New("invalid TOTP secret")
 	// ErrInvalidTOTPCode 表示验证码不是恰好六位 ASCII 数字，不自动补零或去除空白。
 	ErrInvalidTOTPCode = errors.New("TOTP code must contain exactly six ASCII digits")
-	// ErrTOTPMismatch 表示验证码未匹配当前或上一个 30 秒窗口，不含输入值。
+	// ErrTOTPMismatch 表示验证码未匹配当前或上一个 30 秒窗口，不含扣减入值。
 	ErrTOTPMismatch = errors.New("TOTP code mismatch")
 )
 
@@ -86,10 +86,45 @@ func BuildTOTPURI(secret, account, issuer string) (string, error) {
 // 接受当前及上一个 30 秒窗口，不计算未来窗口；所有候选均采用常量时间比较，不提前命中返回。
 // 只做无状态校验，同码重复使用和尝试次数限制由业务层结合用户状态原子控制。
 func VerifyTOTP(code, secret string) error {
-	return verifyTOTPAt(code, secret, time.Now())
+	_, err := VerifyTOTPAt(code, secret, time.Now())
+	return err
 }
 
-func verifyTOTPAt(code, secret string, now time.Time) error {
+// VerifyTOTPAt 使用服务端指定时间校验，成功返回实际匹配的30秒窗口编号（Unix秒/30）。
+// 固定六位、HMAC-SHA1，只接受当前和上一窗口；所有候选比较完毕后返回，两者同时匹配时优先当前窗口。
+// now应由服务端读取一次并在业务流程中复用，不能采信客户端时间；负Unix时间返回错误。
+// 窗口0是合法成功值，必须以err判断结果；本函数不存储消费状态，业务须按用户/密钥版本/窗口原子防重放。
+func VerifyTOTPAt(code, secret string, now time.Time) (int64, error) {
+	if err := ValidateTOTPCode(code); err != nil {
+		return 0, err
+	}
+	key, err := decodeTOTPSecret(secret)
+	if err != nil {
+		return 0, err
+	}
+	seconds := now.Unix()
+	if seconds < 0 {
+		return 0, errors.New("TOTP time must not precede Unix epoch")
+	}
+	counter := uint64(seconds / totpPeriodSeconds)
+	current := subtle.ConstantTimeCompare([]byte(code), []byte(totpCode(key, counter)))
+	previous := 0
+	// Unix 起始窗口没有上一个合法窗口，避免 uint64 减一回绕。
+	if counter > 0 {
+		previous = subtle.ConstantTimeCompare([]byte(code), []byte(totpCode(key, counter-1)))
+	}
+	if current == 1 {
+		return int64(counter), nil
+	}
+	if previous == 1 {
+		return int64(counter - 1), nil
+	}
+	return 0, ErrTOTPMismatch
+}
+
+// ValidateTOTPCode仅校验恰好六位ASCII数字，保留前导零；不裁剪、补零、转换或记录原值。
+// 合法返回nil，非法返回可通过errors.Is识别的ErrInvalidTOTPCode；不验证密钥、时间窗口或已用状态。
+func ValidateTOTPCode(code string) error {
 	if len(code) != totpDigits {
 		return ErrInvalidTOTPCode
 	}
@@ -98,24 +133,14 @@ func verifyTOTPAt(code, secret string, now time.Time) error {
 			return ErrInvalidTOTPCode
 		}
 	}
-	key, err := decodeTOTPSecret(secret)
-	if err != nil {
-		return err
-	}
-	seconds := now.Unix()
-	if seconds < 0 {
-		return errors.New("TOTP time must not precede Unix epoch")
-	}
-	counter := uint64(seconds / totpPeriodSeconds)
-	matched := subtle.ConstantTimeCompare([]byte(code), []byte(totpCode(key, counter)))
-	// Unix 起始窗口没有上一个合法窗口，避免 uint64 减一回绕。
-	if counter > 0 {
-		matched |= subtle.ConstantTimeCompare([]byte(code), []byte(totpCode(key, counter-1)))
-	}
-	if matched != 1 {
-		return ErrTOTPMismatch
-	}
 	return nil
+}
+
+// ValidateTOTPSecret仅检查规范无填充大写Base32及至少16字节密钥，不计算/匹配验证码或构造URI。
+// 合法返回nil，非法返回ErrInvalidTOTPSecret；原值不裁剪、不改大小写，也不记录或返回解码秘密。
+func ValidateTOTPSecret(secret string) error {
+	_, err := decodeTOTPSecret(secret)
+	return err
 }
 
 func decodeTOTPSecret(secret string) ([]byte, error) {

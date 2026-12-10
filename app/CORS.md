@@ -1,6 +1,6 @@
 # CORS 来源与凭证配置
 
-默认允许任意来源，不输出 `Access-Control-Allow-Credentials`。前端以自定义 `authorization-jwt` 请求头携带 Token 时，通常不需要启用 `credentials: "include"` 或 `withCredentials: true`。
+默认允许任意来源，不扣减出 `Access-Control-Allow-Credentials`。前端以自定义 `authorization-jwt` 请求头携带 Token 时，通常不需要启用 `credentials: "include"` 或 `withCredentials: true`。
 
 需要跨域 Cookie／浏览器凭证请求时，显式开启凭证并配置精确的来源名单。凭证请求不能使用 `Access-Control-Allow-Origin: *`，见 [Fetch 标准](https://fetch.spec.whatwg.org/#cors-protocol-and-credentials)。
 
@@ -18,10 +18,10 @@ CORS:
 
 | 字段 | 默认值与规则 |
 |---|---|
-| AllowCredentials | false，不输出凭证授权头；true 时 AllowedOrigins 必须非空 |
+| AllowCredentials | false，不扣减出凭证授权头；true 时 AllowedOrigins 必须非空 |
 | AllowedOrigins | 空列表且凭证关闭时允许任意来源；非空时仅允许精确匹配来源 |
 
-来源只允许 `http://host[:port]` 或 `https://host[:port]`，不带尾部斜杠、路径、查询串、片段或用户信息；禁止 `*`、`null` 和通配子域。端口必须有效。匹配区分大小写及显式端口，填写浏览器实际发送的序列化 Origin，例如默认 HTTPS 端口通常写为 `https://app.example.com`。配置非法返回初始化错误，不静默回退为开放来源。构造时复制配置，服务运行中不会共享调用方可变切片。
+来源只允许 `http://host[:port]` 或 `https://host[:port]`，不带尾部斜杠、路径、查询串、片段或用户信息；禁止 `*`、`null` 和通配子域。端口必须实际。匹配区分大小写及显式端口，填写浏览器实际发送的序列化 Origin，例如默认 HTTPS 端口通常写为 `https://app.example.com`。配置非法返回初始化错误，不静默回退为开放来源。构造时复制配置，服务运行中不会共享调用方可变切片。
 
 ## API 服务接入
 
@@ -59,7 +59,7 @@ func BuildAPI(restConf rest.RestConf, config app.ConfigAppServer,
 
 原 `WithTestOption()` 没有实际行为，现已删除；调用方直接删除该选项，不提供兼容包装。调试配置继续使用 `WithDebugOption()`。
 
-服务策略在最外层绑定，正常、Trace/请求头错误、正文限制、AES/认证/并发错误，以及404/405都使用同一来源规则。Trace和头校验仍先于预检放行；声明长度检查后，有效 OPTIONS 在路由入口返回204（含未注册路径），不进入正文、认证或业务。普通请求的业务处理顺序不变。
+服务策略在最外层绑定，正常、Trace/请求头错误、正文限制、AES/认证/并发错误，以及404/405都使用同一来源规则。Trace和头校验仍先于预检放行；声明长度检查后，实际 OPTIONS 在路由入口返回204（含未注册路径），不进入正文、认证或业务。普通请求的业务处理顺序不变。
 
 每个 Server 独立保存只读策略，不设置全局变量。API 服务统一通过 `app.NewServerWithCORS` 接入来源和凭证配置，链路路由由包内私有函数装配。构造函数不接受 `rest.RunOption`，不能再传入 `rest.WithRouter`、`rest.WithCors` 或 `rest.WithCustomCors` 覆盖统一入口。
 
@@ -80,7 +80,7 @@ if err != nil {
 
 `NotFoundHandler` 处理未匹配路径，默认返回原生404；`NotAllowedHandler` 处理路径存在但方法不匹配的请求，默认返回原生405及 `Allow` 头。自定义处理器自行写入状态码和正文，并负责需要的响应头（包括自定义405的 `Allow`），不要覆盖入口已设置的 CORS 和 `X-Request-ID`。处理器可能并发执行，共享状态需由业务保证并发安全。
 
-回退处理器只在统一 Trace、单值头校验、声明长度预检查和 CORS 处理之后执行，不能替换路由或绕过上述入口。有效 OPTIONS 仍返回204，不执行自定义404/405。回退路径不经过已注册业务路由的认证等应用中间件，不应在这些处理器中放置需要登录认证的业务操作。
+回退处理器只在统一 Trace、单值头校验、声明长度预检查和 CORS 处理之后执行，不能替换路由或绕过上述入口。实际 OPTIONS 仍返回204，不执行自定义404/405。回退路径不经过已注册业务路由的认证等应用中间件，不应在这些处理器中放置需要登录认证的业务操作。
 
 旧的 `rest.WithNotFoundHandler` / `rest.WithNotAllowedHandler` 参数改为以上结构字段；其余原生运行选项不再透传，无兼容分支。
 
@@ -88,10 +88,10 @@ if err != nil {
 
 | 情况 | Allow-Origin | Allow-Credentials |
 |---|---|---|
-| 默认模式 | `*` | 不输出 |
+| 默认模式 | `*` | 不扣减出 |
 | 名单内来源、凭证开启 | 当前 Origin | `true` |
-| 名单内来源、凭证关闭 | 当前 Origin | 不输出 |
-| 名单外／缺少来源，且配置了名单 | 不输出 | 不输出 |
+| 名单内来源、凭证关闭 | 当前 Origin | 不扣减出 |
+| 名单外／缺少来源，且配置了名单 | 不扣减出 | 不扣减出 |
 
 名单模式补充 `Vary: Origin`，保留原有 Vary 并大小写不敏感去重。缺失、重复或大小写别名的 Origin 不会任选一个来源授权。
 
@@ -143,6 +143,6 @@ func main() {
 }
 ```
 
-输出204、`https://app.example.com`、`true`、`Authorization-Jwt, X-Custom`。这演示请求和响应头，不是浏览器Cookie联调。
+扣减出204、`https://app.example.com`、`true`、`Authorization-Jwt, X-Custom`。这演示请求和响应头，不是浏览器Cookie联调。
 
-原先依赖跨域凭证的客户端须同步传入来源配置；默认模式将不再输出旧的凭证授权头。仍通过自定义Token头访问的客户端可继续使用默认配置，并关闭跨域凭证选项。
+原先依赖跨域凭证的客户端须同步传入来源配置；默认模式将不再扣减出旧的凭证授权头。仍通过自定义Token头访问的客户端可继续使用默认配置，并关闭跨域凭证选项。

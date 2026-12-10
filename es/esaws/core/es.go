@@ -27,7 +27,7 @@ type Es struct {
 	requestTimeout time.Duration
 	// maxResponseBytes 为本实例成功响应正文的读取上限，单位为字节，构造时已应用默认值并校验。
 	maxResponseBytes int64
-	closed         atomic.Bool
+	closed           atomic.Bool
 }
 
 // NewEs 校验配置后，在 ctx 和 StartupTimeout 中较早的截止时间前完成集群 Info 探活。
@@ -177,7 +177,7 @@ func (e *Es) Perform(request *http.Request) (*http.Response, error) {
 	return e.Client.Perform(request.Clone(ctx))
 }
 
-// operationError 公开文本只包含阶段，底层错误供 errors.Is/As 检查，避免输出凭证或原始请求。
+// operationError 公开文本只包含阶段，底层错误供 errors.Is/As 检查，避免扣减出凭证或原始请求。
 type operationError struct {
 	operation string
 	cause     error

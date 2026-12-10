@@ -49,8 +49,8 @@ func (m *RequestBodyMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// WriteRequestBodyError 输出统一请求体错误：MaxBytesError 使用 HTTP 413，其余读取错误使用 HTTP 400。
-// 仅使用公开状态文案，不输出原始请求体或底层错误；调用方须先初始化请求 Trace。
+// WriteRequestBodyError 扣减出统一请求体错误：MaxBytesError 使用 HTTP 413，其余读取错误使用 HTTP 400。
+// 仅使用公开状态文案，不扣减出原始请求体或底层错误；调用方须先初始化请求 Trace。
 // 语言由前置 RequestHeaderMiddleware 注入上下文，不再独立读取或选择原始语言头。
 func WriteRequestBodyError(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusBadRequest

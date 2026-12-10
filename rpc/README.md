@@ -2,7 +2,7 @@
 
 使用 `github.com/K7mQ2vR9/base-pkg/rpc` 提供的共享 `Client`，保留当前 go-zero 目标解析/负载均衡以及统一 Trace、metadata 和业务错误协议。
 
-自定义 HTTP/RPC 字段统一使用中划线，客户端写入 `rpc-name`，原终端信息通过 `client-user-agent` 传递，不占用 gRPC 保留的 `user-agent`。手工构造 metadata 的调用方须同步更新，不提供下划线旧名映射；完整字段表见 [传输字段命名](../headInfo/HTTP_HEADERS.md)。业务 JSON 字段和当前 W3C Trace 协议保持原样。
+自定义 HTTP/RPC 字段统一使用中划线，客户端写入 `rpc-name`，原终端信息通过 `client-user-agent` 传递，不占用 gRPC 保留的 `user-agent`。手工构造 metadata 的调用方须同步更新，不提供下划线旧名映射；完整字段表见 [传扣减字段命名](../headInfo/HTTP_HEADERS.md)。业务 JSON 字段和当前 W3C Trace 协议保持原样。
 
 ```text
 NewClient(ctx context.Context, conf Config) (*Client, error)
@@ -34,9 +34,9 @@ Keepalive:
 | `RpcName` | 必填，非空白可打印 ASCII 名称，用于 `rpc-name` metadata |
 | `CallTimeout` | 一元调用总预算，默认 10s，包含等待连接和响应；父级更早截止时间优先 |
 | `ConnectTimeout` | 启动连接等待预算，默认 5s，与启动 ctx 较早的截止时间共同限制 Ready 等待 |
-| `NonBlock` | 默认 false，等待传输连接 Ready；true 仅创建连接，不保证下游已可用 |
+| `NonBlock` | 默认 false，等待传扣减连接 Ready；true 仅创建连接，不保证下游已可用 |
 | `Keepalive.Enabled` | 默认 false，不主动开启 HTTP/2 PING |
-| `Keepalive.Time` | 开启后的无传输活动探测间隔，零值默认 5m，不得小于 10s |
+| `Keepalive.Time` | 开启后的无传扣减活动探测间隔，零值默认 5m，不得小于 10s |
 | `Keepalive.Timeout` | PING 等待响应时限，零值默认 20s |
 | `Keepalive.PermitWithoutStream` | 默认 false，无活跃 RPC 时不发送 PING，仅在服务端明确允许时开启 |
 
@@ -44,7 +44,7 @@ Keepalive:
 
 Keepalive 不是健康检查，需与服务端和代理的 PING 策略配合。原 `KeepaliveTime: 30000` 实际为 30 微秒，新接口使用 `5*time.Minute` 等明确单位，并拒绝开启时过小的间隔。
 
-底层沿用当前 go-zero 的默认明文传输配置，本轮没有增加 TLS 或身份凭证配置；应用既有 metadata 和认证协议继续使用。
+底层沿用当前 go-zero 的默认明文传扣减配置，本轮没有增加 TLS 或身份凭证配置；应用既有 metadata 和认证协议继续使用。
 
 RPC服务端不按UID判断用户登录，不校验JWT或服务凭证。所有方法要求非空metadata及合法Trace，已知字段仍做格式校验；项目GetWhitePath只豁免business-code必填，非白名单缺少该字段返回Unauthenticated。用户身份由API校验，具体业务权限由对应Logic处理。新服务端构造接口尚未发布到v0.1.0，详情见 [HTTP认证与RPC准入](../appMiddleware/AUTH.md)。
 
@@ -96,7 +96,7 @@ func main() {
 }
 ```
 
-默认启动流程先用 go-zero 非阻塞创建连接，再通过本次启动上下文等待连接 Ready，绕开其内部固定 3s 阻塞等待。启动取消/超时立即关闭本次连接并返回错误，`errors.Is` 可识别 `context.Canceled`/`DeadlineExceeded`。Ready 表示传输就绪，不证明业务健康或认证成功。
+默认启动流程先用 go-zero 非阻塞创建连接，再通过本次启动上下文等待连接 Ready，绕开其内部固定 3s 阻塞等待。启动取消/超时立即关闭本次连接并返回错误，`errors.Is` 可识别 `context.Canceled`/`DeadlineExceeded`。Ready 表示传扣减就绪，不证明业务健康或认证成功。
 
 初始化 ctx 只控制启动，成功返回后取消它不关闭客户端；请求使用自己的业务 ctx。`MustNewClient` 复用相同逻辑，失败时 panic，不调用进程退出函数。可恢复的启动错误使用 `NewClient`。
 
@@ -135,7 +135,7 @@ func CheckForRequest(ctx context.Context, client *platformrpc.Client, service st
 
 删除原固定三次 UNAVAILABLE 重试配置及 RetryDialOption，关闭服务配置驱动的策略重试。gRPC 对未写入网络或远端尚未处理请求的透明恢复仍保留，业务写操作继续按稳定标识保证幂等；连接断线后的后台重连是连接生命周期行为，不等同于重新执行业务请求。
 
-`Close()` 可并发或重复调用，nil/零值实例安全，释放共享连接并取消在途 RPC；之后的新一元调用返回 `ErrClientClosed`。服务应先停止新业务，按需要等待在途业务收尾后再 Close，工具不实现业务排空。成功实例的 `Conn()` 在关闭后仍返回原连接，底层状态为 Shutdown；nil/零值实例 Conn() 返回 nil，不能用于构造有效业务客户端。
+`Close()` 可并发或重复调用，nil/零值实例安全，释放共享连接并取消在途 RPC；之后的新一元调用返回 `ErrClientClosed`。服务应先停止新业务，按需要等待在途业务收尾后再 Close，工具不实现业务排空。成功实例的 `Conn()` 在关闭后仍返回原连接，底层状态为 Shutdown；nil/零值实例 Conn() 返回 nil，不能用于构造实际业务客户端。
 
 优先使用 Client.Close 管理连接；若直接关闭底层 Conn，客户端包装层无法在那一刻更新自身关闭标记，后续调用会由 gRPC 拒绝。此后再次调用 Client.Close 仍安全。
 

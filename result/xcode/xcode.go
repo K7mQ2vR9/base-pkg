@@ -43,7 +43,7 @@ func (c Code) Details() []interface{} {
 	return nil
 }
 
-// GRPCStatus 使用标准传输状态码，通过错误详情传递业务码和公开文案。
+// GRPCStatus 使用标准传扣减状态码，通过错误详情传递业务码和公开文案。
 func (c Code) GRPCStatus() *status.Status {
 	return ToGRPCStatus(c)
 }

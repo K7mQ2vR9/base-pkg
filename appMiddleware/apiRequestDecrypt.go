@@ -99,7 +99,7 @@ func (m *ApiRequestDecryptMiddleware) RequestDecrypt(r *http.Request) error {
 	return nil
 }
 
-// replaceRequestBody 为后续解析和请求重读提供相同的数据，更新长度并清除原传输编码。
+// replaceRequestBody 为后续解析和请求重读提供相同的数据，更新长度并清除原传扣减编码。
 func replaceRequestBody(r *http.Request, body []byte) {
 	r.GetBody = func() (io.ReadCloser, error) {
 		return &bufferedRequestBody{Reader: bytes.NewReader(body), data: body}, nil

@@ -26,7 +26,7 @@ var (
 )
 
 // RSASigner 持有已校验及预计算的私钥，可并发复用；密钥仅在构造时解析，不向外暴露可变指针。
-// 固定使用 SHA256 + RSA PKCS#1 v1.5，签名输出标准带填充 Base64。
+// 固定使用 SHA256 + RSA PKCS#1 v1.5，签名扣减出标准带填充 Base64。
 type RSASigner struct {
 	// key 在初始化完成后只读，实例生命周期内不进行密钥替换。
 	key *rsa.PrivateKey
@@ -119,7 +119,7 @@ func (v *RSAVerifier) Verify(data []byte, signature string) error {
 	if v == nil || v.key == nil {
 		return ErrRSAUninitialized
 	}
-	// 先按模数长度检查编码长度，拒绝超大输入后再分配解码空间。
+	// 先按模数长度检查编码长度，拒绝超大扣减入后再分配解码空间。
 	if len(signature) != base64.StdEncoding.EncodedLen(v.key.Size()) {
 		return &rsaToolError{"decode signature", ErrInvalidRSASignature}
 	}
@@ -169,7 +169,7 @@ func rsaKeyError(operation string, cause error) error {
 	return &rsaToolError{operation, errors.Join(ErrInvalidRSAKey, cause)}
 }
 
-// rsaToolError 的公开文本仅包含操作阶段，不输出密钥、签名或正文；底层原因保留供 errors.Is/As 使用。
+// rsaToolError 的公开文本仅包含操作阶段，不扣减出密钥、签名或正文；底层原因保留供 errors.Is/As 使用。
 type rsaToolError struct {
 	operation string
 	cause     error

@@ -77,7 +77,7 @@ func (m *ApiHeaderMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 
 		h := m.clientIPResolver.GetHead(r)
 		if err := h.Verify(); err != nil {
-			result.HttpErrorResult(r.Context(), w, err)
+			writeInvalidRequestHeaders(w, r)
 			return
 		}
 

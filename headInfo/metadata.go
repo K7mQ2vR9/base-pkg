@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
-// ErrInvalidMetadata 表示平台已知的单值业务字段存在重复、空列表或非法 UID/IP 格式。
+// ErrInvalidMetadata 表示平台已知单值字段结构、来源枚举、UID/IP/站点编码或设备ID编码/长度非法。
 // 通过 errors.Is 判断；错误文本只描述字段和规则，不包含令牌或其他原始值。
 var ErrInvalidMetadata = errors.New("invalid business metadata")
 
@@ -25,7 +25,10 @@ var singleMetadataKeys = [...]string{
 	consts.RpcName,
 }
 
-// ValidateMetadata 校验已知业务字段的单值约束，以及非空 UID/IP 的格式；不修改原始 metadata。
+// ValidateMetadata 校验已知单值字段、非空UID/IP格式及非空business-code的8位ASCII数字格式。
+// 非空device-id复用Head规则，须为实际UTF-8且最多64个Unicode字符，不改变可选字段缺省语义。
+// 非空source复用IsValidSource严格匹配PC/H5/IOS/Android，不转换大小写、裁剪或补默认值。
+// business复用Head内部规则：实际UTF-8且最多50个Unicode字符，空值允许。
 // 可选字段缺失或单个空字符串允许，存在的字段必须恰好一个值；相同内容重复也拒绝。
 // 未知字段允许多值；Trace 的必填、格式及传播仍由原有链路函数独立校验。
 func ValidateMetadata(md metadata.MD) error {
@@ -41,6 +44,22 @@ func ValidateMetadata(md metadata.MD) error {
 			continue
 		}
 		switch key {
+		case consts.Business:
+			if !isValidBusiness(values[0]) {
+				return fmt.Errorf("metadata %s must be valid UTF-8 with at most %d characters: %w", key, businessMaxLength, ErrInvalidMetadata)
+			}
+		case consts.Source:
+			if !IsValidSource(values[0]) {
+				return fmt.Errorf("metadata %s must be PC, H5, IOS or Android: %w", key, ErrInvalidMetadata)
+			}
+		case consts.BusinessCode:
+			if !IsValidBusinessCode(values[0]) {
+				return fmt.Errorf("metadata %s must contain exactly %d ASCII digits: %w", key, BusinessCodeLength, ErrInvalidMetadata)
+			}
+		case consts.DeviceId:
+			if !IsValidDeviceID(values[0]) {
+				return fmt.Errorf("metadata %s must be valid UTF-8 with at most %d characters: %w", key, DeviceIDMaxLength, ErrInvalidMetadata)
+			}
 		case consts.TokenUid:
 			if _, err := parseMetadataUID(values[0]); err != nil {
 				return fmt.Errorf("metadata %s must be decimal digits in range 0..MaxInt64: %w", key, ErrInvalidMetadata)

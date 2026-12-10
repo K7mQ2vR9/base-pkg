@@ -27,7 +27,7 @@ func NewRpcAuthMiddleware() *RpcAuthMiddleware {
 	return &RpcAuthMiddleware{}
 }
 
-// ServerOption 在原生 gRPC 链路拦截器前校验 W3C 上下文与业务 metadata 的单值/UID/IP 规则。
+// ServerOption 在原生gRPC链路前校验W3C、单值、UID/IP、8位数字站点及最多64字符设备ID。
 // 缺失或非法链路、已知业务字段重复或格式非法均直接拒绝，包括公开方法。
 // 入站 Trace 与已有活动链路不一致同样返回 InvalidArgument；相同则保留当前 Span，不生成新 ID。
 // 协议检查成功后，非白名单缺少business-code返回Unauthenticated；UID缺失、空或0不构成登录拒绝。

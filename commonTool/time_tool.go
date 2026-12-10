@@ -42,14 +42,14 @@ func NewTimeTool(timezone string) (*TimeTool, error) {
 }
 
 // DayStart 返回 base 在工具时区所属日的起点，base 的时刻不变，仅转换日历视角。
-// 通常为本地 00:00；零点因时区跳变不存在时取该日首个有效时刻，重复零点取较早者。
+// 通常为本地 00:00；零点因时区跳变不存在时取该日首个实际时刻，重复零点取较早者。
 func (t *TimeTool) DayStart(base time.Time) time.Time {
 	local := base.In(t.loc())
 	return t.calendarStart(local.Year(), local.Month(), local.Day())
 }
 
 // YesterdayStart 返回 base 所在时区的前一个日历日起点，不使用固定减 24 小时。
-// 整个目标日期被时区变更跳过时，返回跳变后的首个有效时刻，该日对应空时间区间。
+// 整个目标日期被时区变更跳过时，返回跳变后的首个实际时刻，该日对应空时间区间。
 func (t *TimeTool) YesterdayStart(base time.Time) time.Time {
 	local := base.In(t.loc())
 	return t.calendarStart(local.Year(), local.Month(), local.Day()-1)
@@ -73,7 +73,7 @@ func (t *TimeTool) Date(base time.Time) string {
 }
 
 // FormatUnix 将秒级 Unix 时间戳格式化为工具时区的 YYYY-MM-DD HH:MM:SS。
-// 0 表示有效的 Unix 起始时刻，负数表示起点之前；不将 0 当作空值。
+// 0 表示实际的 Unix 起始时刻，负数表示起点之前；不将 0 当作空值。
 func (t *TimeTool) FormatUnix(seconds int64) string {
 	return time.Unix(seconds, 0).In(t.loc()).Format(DateTimeLayout)
 }
@@ -85,7 +85,7 @@ func (t *TimeTool) Parse(value string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("parse local time: %w", err)
 	}
-	// 标准库允许布局未声明的小数秒，且可能归一化不存在的本地时刻；往返验证拒绝这些输入。
+	// 标准库允许布局未声明的小数秒，且可能归一化不存在的本地时刻；往返验证拒绝这些扣减入。
 	if parsed.Format(DateTimeLayout) != value {
 		return time.Time{}, errors.New("local time is not canonical or does not exist")
 	}
@@ -100,7 +100,7 @@ func (t *TimeTool) Parse(value string) (time.Time, error) {
 	return parsed, nil
 }
 
-// DiffSeconds 返回 end-start 的实际秒数，允许负值；输入按同一工具时区解析，任何解析失败均返回错误。
+// DiffSeconds 返回 end-start 的实际秒数，允许负值；扣减入按同一工具时区解析，任何解析失败均返回错误。
 // 直接计算秒级时间戳差，避免 time.Duration 在跨越约 292 年时发生饱和。
 func (t *TimeTool) DiffSeconds(start, end string) (int64, error) {
 	first, err := t.Parse(start)
@@ -121,7 +121,7 @@ func (t *TimeTool) loc() *time.Location {
 	return t.location
 }
 
-// calendarStart 使用 UTC 载体归一化年月日，再按目标时区寻找最早的有效日界。
+// calendarStart 使用 UTC 载体归一化年月日，再按目标时区寻找最早的实际日界。
 // 检查相邻时区切换的偏移和边界，处理零点跳过、零点重复及整日跳过，避免 Date 单次归一化落到前一天。
 func (t *TimeTool) calendarStart(year int, month time.Month, day int) time.Time {
 	wall := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)

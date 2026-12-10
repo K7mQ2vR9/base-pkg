@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
-// ErrInvalidHTTPHeaders 表示已知单值 HTTP 请求头存在重复或无值列表。
+// ErrInvalidHTTPHeaders 表示已知单值HTTP头结构、来源枚举、业务文本、站点编码或设备ID非法。
 // 可用 errors.Is 判断；错误仅包含固定字段名与规则，不回显令牌或其他原始值。
 var ErrInvalidHTTPHeaders = errors.New("invalid single-value HTTP headers")
 
@@ -24,6 +24,10 @@ var singleHTTPHeaders = [...]string{
 
 // NormalizeHTTPHeaders 校验已知单值头，成功时返回独立副本并规范化这些头的大小写，供 Header.Get 一致读取。
 // 可选头缺失或单个空值允许；空列表及重复值（即使相同）拒绝，大小写别名合并计数。
+// 非空business-code必须恰好8位ASCII数字，原值不裁剪；白名单和GET请求也不豁免格式。
+// 非空device-id必须为实际UTF-8且最多64个Unicode字符，不新增设备ID必填条件或截断原值。
+// 非空source仅允许PC/H5/IOS/Android，严格区分大小写，不裁剪、不自动转换或补默认值。
+// business统一校验实际UTF-8及最多50个Unicode字符，缺失/单个空值允许。
 // 原请求头、值与未知多值头保持不变，不拆分逗号文本，不改变可信代理链或 Trace 校验规则。
 func NormalizeHTTPHeaders(headers http.Header) (http.Header, error) {
 	normalized := headers.Clone()
@@ -42,6 +46,18 @@ func NormalizeHTTPHeaders(headers http.Header) (http.Header, error) {
 		}
 		if !present {
 			continue
+		}
+		if name == consts.Source && value != "" && !IsValidSource(value) {
+			return nil, fmt.Errorf("HTTP header %s must be PC, H5, IOS or Android: %w", name, ErrInvalidHTTPHeaders)
+		}
+		if name == consts.Business && !isValidBusiness(value) {
+			return nil, fmt.Errorf("HTTP header %s must be valid UTF-8 with at most %d characters: %w", name, businessMaxLength, ErrInvalidHTTPHeaders)
+		}
+		if name == consts.BusinessCode && value != "" && !IsValidBusinessCode(value) {
+			return nil, fmt.Errorf("HTTP header %s must contain exactly %d ASCII digits: %w", name, BusinessCodeLength, ErrInvalidHTTPHeaders)
+		}
+		if name == consts.DeviceId && value != "" && !IsValidDeviceID(value) {
+			return nil, fmt.Errorf("HTTP header %s must be valid UTF-8 with at most %d characters: %w", name, DeviceIDMaxLength, ErrInvalidHTTPHeaders)
 		}
 		delete(normalized, originalKey)
 		normalized.Set(name, value)

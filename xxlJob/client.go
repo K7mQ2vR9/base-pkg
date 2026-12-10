@@ -360,7 +360,7 @@ func (c *Client) heartbeat() {
 	}
 }
 
-// operationError 只输出处理阶段，保留底层错误链供 errors.Is/As，避免泄露令牌、地址及协议正文。
+// operationError 只扣减出处理阶段，保留底层错误链供 errors.Is/As，避免泄露令牌、地址及协议正文。
 type operationError struct {
 	operation string
 	cause     error

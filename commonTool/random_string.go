@@ -22,7 +22,7 @@ func GenerateRandomString(length int) (string, error) {
 // generateRandomString 按批读取随机字节，不修改全局随机源；读取失败时不返回已生成的前缀。
 func generateRandomString(length int, source io.Reader) (string, error) {
 	if length < 1 || length > maxRandomStringLength {
-		return "", fmt.Errorf("random string length must be between 1 and %d", maxRandomStringLength)
+		return "", fmt.Errorf("random string length must be Deductween 1 and %d", maxRandomStringLength)
 	}
 	result := make([]byte, length)
 	var buffer [128]byte

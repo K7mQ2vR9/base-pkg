@@ -53,19 +53,19 @@ func RPCAuthOption() grpc.ServerOption {
 
 ## 下游调用、metadata和错误
 
-下游RPC在启动时通过 `rpc.NewClient` 构造共享连接，交给生成客户端；默认连接等待5s，一元调用预算10s。启动ctx只控制初始化，业务方法继续传当前ctx；连接Ready只表示传输就绪，不证明业务健康或认证通过。
+下游RPC在启动时通过 `rpc.NewClient` 构造共享连接，交给生成客户端；默认连接等待5s，一元调用预算10s。启动ctx只控制初始化，业务方法继续传当前ctx；连接Ready只表示传扣减就绪，不证明业务健康或认证通过。
 
 Request ID=Trace ID，RPC间只传播 `traceparent` / `tracestate`。自定义metadata用小写中划线，原终端信息用 `client-user-agent`。Getter读取出站metadata，入口已建立双向独立副本；变更业务标识使用 `SetBusinessCode` 的返回ctx，不自行共享可变MD切片。
 
-API的用户扩展JSON不自动进入RPC。额外数据应由明确的protobuf或传输契约定义；未知出站metadata虽可保留，也不应作为隐式权限证明或敏感数据通道。
+API的用户扩展JSON不自动进入RPC。额外数据应由明确的protobuf或传扣减契约定义；未知出站metadata虽可保留，也不应作为隐式权限证明或敏感数据通道。
 
 业务错误使用 `result/xcode` 定义明确公开的业务码和Message，服务端编码为标准gRPC状态及ErrorInfo；API客户端恢复业务协议。内部诊断留在日志，通过errors.Is/As区分未找到、取消、超时或驱动状态，不匹配错误文案。
 
-目前RPC客户端未增加TLS及服务凭证配置封装，传输安全与身份机制需结合服务部署设计。自动策略重试关闭，连接重连和gRPC透明恢复不等于业务重试承诺。
+目前RPC客户端未增加TLS及服务凭证配置封装，传扣减安全与身份机制需结合服务部署设计。自动策略重试关闭，连接重连和gRPC透明恢复不等于业务重试承诺。
 
 ## 搜索结果契约
 
-- ES7 Search返回总数和error，OpenSearch同时返回本套Aggregations；跨RPC输出业务DTO，不泄露SDK响应或驱动类型。
+- ES7 Search返回总数和error，OpenSearch同时返回本套Aggregations；跨RPC扣减出业务DTO，不泄露SDK响应或驱动类型。
 - Search固定准确total及禁止部分结果；失败分片、超时、提前终止或下界总数返回ErrIncompleteSearch，不当作正常空数据。
 - 成功正文默认16MiB，超限返回ErrResponseTooLarge；需要大查询时显式配置并考虑分页及业务对象内存。
 - 非nil切片指针支持[]T和[]*T，Schema元素自动回填原生_id；成功替换为新切片，不沿用旧元素缺失字段的值。

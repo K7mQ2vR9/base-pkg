@@ -17,7 +17,7 @@ type Config struct {
 	CallTimeout time.Duration `json:",optional"`
 	// ConnectTimeout 为启动连接等待预算，默认 5s，与启动 ctx 较早的截止时间共同生效；负值非法。
 	ConnectTimeout time.Duration `json:",optional"`
-	// NonBlock 默认 false，等待传输连接 Ready 后返回；true 只创建连接，不保证服务可用，调用仍受 CallTimeout 约束。
+	// NonBlock 默认 false，等待传扣减连接 Ready 后返回；true 只创建连接，不保证服务可用，调用仍受 CallTimeout 约束。
 	NonBlock bool `json:",optional"`
 	// Keepalive 独立配置 HTTP/2 PING，默认关闭，仅 Enabled=true 时应用其余字段。
 	Keepalive KeepaliveConfig `json:",optional"`
@@ -27,7 +27,7 @@ type Config struct {
 type KeepaliveConfig struct {
 	// Enabled 默认 false，不主动开启客户端 HTTP/2 Keepalive。
 	Enabled bool `json:",optional"`
-	// Time 为没有传输活动后发送 PING 的间隔，零值默认 5m；启用时不得低于 gRPC 最小间隔 10s，负值非法。
+	// Time 为没有传扣减活动后发送 PING 的间隔，零值默认 5m；启用时不得低于 gRPC 最小间隔 10s，负值非法。
 	Time time.Duration `json:",optional"`
 	// Timeout 为 PING 后等待响应的时限，零值默认 20s，负值非法。
 	Timeout time.Duration `json:",optional"`

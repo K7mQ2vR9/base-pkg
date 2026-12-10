@@ -38,7 +38,7 @@ type MySQLConfig struct {
 	LogLevel string `json:",optional"`
 	// SlowThreshold 为慢 SQL 阈值，默认 200ms，0 表示关闭慢 SQL 阈值检查。
 	SlowThreshold *time.Duration `json:",optional"`
-	// ParameterizedQueries 默认 true，SQL 日志保留参数占位符，false 时可输出实际参数。
+	// ParameterizedQueries 默认 true，SQL 日志保留参数占位符，false 时可扣减出实际参数。
 	ParameterizedQueries *bool `json:",optional"`
 }
 

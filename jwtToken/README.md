@@ -1,8 +1,8 @@
-# JWT 签发与有效期校验
+# JWT 签发与实际期校验
 
-`GenerateToken` 改为接收一个 `GenerateTokenParams` 值，返回类型仍为 `(string, error)`，直接替换旧的多个位置参数。`ParseToken` 调用方式不变。签发使用 HS256，密钥至少32字节且不能全为空白，有效时长由调用方显式提供，Claims 的 JSON 字段及当前签发内容保持不变。
+`GenerateToken` 改为接收一个 `GenerateTokenParams` 值，返回类型仍为 `(string, error)`，直接替换旧的多个位置参数。`ParseToken` 调用方式不变。签发使用 HS256，密钥至少32字节且不能全为空白，实际时长由调用方显式提供，Claims 的 JSON 字段保持不变，TokenType及IssuedAt可由调用方显式传入。
 
-底层依赖为 `github.com/golang-jwt/jwt/v5 v5.3.1`，已移除本模块对 `github.com/dgrijalva/jwt-go` 的直接依赖。选定版本的go.mod要求Go1.21，项目Go1.22声明保持。版本与迁移背景见 [v5.3.1发布记录](https://github.com/golang-jwt/jwt/releases/tag/v5.3.1) 和 [官方迁移说明](https://github.com/golang-jwt/jwt/blob/v5.3.1/MIGRATION_GUIDE.md)。
+底层依赖为 `github.com/golang-jwt/jwt/v5 v5.3.1`，已移除本模块对 `github.com/dgrijalva/jwt-go` 的直接依赖。选定版本的go.mod要求Go1.21，该依赖自身的最低版本不等于公共包基线，公共包当前按用户确认统一要求Go1.27。版本与迁移背景见 [v5.3.1发布记录](https://github.com/golang-jwt/jwt/releases/tag/v5.3.1) 和 [官方迁移说明](https://github.com/golang-jwt/jwt/blob/v5.3.1/MIGRATION_GUIDE.md)。
 
 ## Claims 与底层接口
 
@@ -10,10 +10,10 @@
 
 | 本包字段 | 类型及JSON形式 |
 |---|---|
-| ExpiresAt / IssuedAt / NotBefore | int64 Unix秒，对应exp/iat/nbf，零值不输出；不接受小数、字符串或溢出数字 |
+| ExpiresAt / IssuedAt / NotBefore | int64 Unix秒，对应exp/iat/nbf，零值不扣减出；不接受小数、字符串或溢出数字 |
 | Audience | 单个string，对应aud，保持字符串形式，不改为数组 |
 | Id | string，对应jti，保留既有Go字段名 |
-| Issuer / Subject | string，对应iss/sub，空值不输出 |
+| Issuer / Subject | string，对应iss/sub，空值不扣减出 |
 
 原先构造 `Claims{StandardClaims: ...}` 的代码应改为直接填写本包字段，例如 `Claims{ExpiresAt: expires, Issuer: issuer}`；直接读取 `claims.ExpiresAt` 等字段仍使用原int64类型。`GetExpirationTime/GetIssuedAt/GetNotBefore/GetAudience/GetIssuer/GetSubject` 仅提供v5校验接口，不执行签名验证，业务应通过 `ParseToken` 获取已验证身份。
 
@@ -32,11 +32,13 @@ GenerateToken(params GenerateTokenParams) (string, error)
 | Source | string | 来源渠道，允许为空，按原值写入 |
 | Sign | string | 业务会话标识，允许为空，按原值写入 |
 | BusinessCode | string | 业务标识，允许为空，保留现有 JSON 标签 Business_code |
-| ExpireDuration | time.Duration | 自签发时刻起的有效时长，例如24*time.Hour，无默认值 |
+| TokenType | int | 业务用途按原值写入，默认0；管理员或用户类型规则由业务校验 |
+| IssuedAt | int64 | 可选UTC Unix秒，默认0不扣减出，可信服务提供签发时间 |
+| ExpireDuration | time.Duration | 自签发时刻起的实际时长，例如24*time.Hour，无默认值 |
 
-ExpireDuration 使用 Go 时长值，代替原先裸 int64 的纳秒参数。如果已有 int64 配置，须确认单位后显式转换；秒数应写为 `time.Duration(seconds) * time.Second`。零或负时长的现有处理保持：签发时不新增拒绝规则，但生成的 Token 会被有效期校验拒绝；小于一秒的时长受 exp 的 Unix 秒精度影响，可能签发即到期。签发时长由每次调用指定，旧多参数调用需要迁移为结构体。
+ExpireDuration 使用 Go 时长值，代替原先裸 int64 的纳秒参数。如果已有 int64 配置，须确认单位后显式转换；秒数应写为 `time.Duration(seconds) * time.Second`。零或负时长的现有处理保持：签发时不新增拒绝规则，但生成的 Token 会被实际期校验拒绝；小于一秒的时长受 exp 的 Unix 秒精度影响，可能签发即到期。签发时长由每次调用指定，旧多参数调用需要迁移为结构体。
 
-## 有效期规则
+## 实际期规则
 
 `ParseToken` 要求 `exp` 是正数 Unix 秒，并且 **`exp > 当前校验时间的 Unix 秒`**。
 
@@ -55,7 +57,7 @@ HS256 限制、密钥要求、已有 nbf/iat 校验及当前 TokenType 策略保
 
 ## 使用示例
 
-从项目配置或环境注入密钥，示例不输出密钥或完整 Token：
+从项目配置或环境注入密钥，示例不扣减出密钥或完整 Token：
 
 ```go
 package main
@@ -89,10 +91,15 @@ func main() {
 }
 ```
 
-配置至少32字节且非全空白的 `JWT_SECRET` 后运行，输出 `12 catalog`。所有 GenerateToken 旧调用需迁移为结构体；过期规则仍要求 exp 存在且严格晚于当前秒。
+配置至少32字节且非全空白的 `JWT_SECRET` 后运行，扣减出 `12 catalog`。所有 GenerateToken 旧调用需迁移为结构体；过期规则仍要求 exp 存在且严格晚于当前秒。
 
 ## 与 API 认证对接
 
-认证回调中调用 `ParseToken`，失败时把 error 返回给认证中间件，不能将过期或缺少有效期伪装成 `0,nil` 匿名结果。白名单规则保持原样：没有 Token 可以匿名访问白名单，有 Token 且校验失败仍返回认证错误；详见 [认证与匿名白名单](../appMiddleware/AUTH.md)。
+认证回调中调用 `ParseToken`，失败时把 error 返回给认证中间件，不能将过期或缺少实际期伪装成 `0,nil` 匿名结果。白名单规则保持原样：没有 Token 可以匿名访问白名单，有 Token 且校验失败仍返回认证错误；详见 [认证与匿名白名单](../appMiddleware/AUTH.md)。
 
-刷新流程只以解析时的有效期判断为准，解析成功不会延长原 Token 的 exp；业务需要继续按既有身份、会话和权限规则决定是否签发新 Token。
+刷新流程只以解析时的实际期判断为准，解析成功不会延长原 Token 的 exp；业务需要继续按既有身份、会话和权限规则决定是否签发新 Token。
+
+
+## 退出时核验已过期凭证
+
+`ParseTokenAllowExpired(secret, token)`仅用于退出等历史凭证真实性核验：仍限定HS256、校验密钥/签名、要求正数exp并拒绝未来iat/nbf，只允许exp已到期。失败返回nil Claims。不得用于普通请求认证、刷新站点列表或恢复过期登录；正常认证继续使用ParseToken。业务必须继续校验凭证用途/UID，并按数据库当前会话摘要及旧version条件撤销，旧凭证不能删除新登录。此入口及GenerateTokenParams.TokenType/IssuedAt属于当前工作区新增能力，未发布新版本，本轮未测试或构建。

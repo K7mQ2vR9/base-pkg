@@ -3,9 +3,11 @@ package headInfo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/K7mQ2vR9/base-pkg/consts"
 	"google.golang.org/grpc/metadata"
@@ -13,18 +15,66 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
+// BusinessCodeLength 是平台站点编码的固定长度：8位ASCII数字，按字符串原值保留前导零。
+// HTTP/RPC头格式由Head层统一判断，账号归属和授权数组在数据边界复用同一规则。
+const BusinessCodeLength = 8
+
+// DeviceIDMaxLength 是设备ID的业务长度上限，最多64个Unicode字符，与数据库字符数语义一致。
+// Head统一校验请求头；查询/删除等请求体中的目标设备ID在参数边界复用此规则，不截断原值。
+const DeviceIDMaxLength = 64
+
+// businessMaxLength为来源业务头的Unicode字符上限，HTTP/RPC入口共用，不增加必填或枚举。
+const businessMaxLength = 50
+
 const PLATFORM_BUSINESS_CODE = "99999999"
+
+// IsValidBusinessCode 判断编码是否恰好为8位ASCII数字0-9，不裁剪、不补齐、不转整数。
+// 空值、符号、空白、全角及其他Unicode数字均非法；格式合法不表示站点存在或已授权。
+func IsValidBusinessCode(value string) bool {
+	if len(value) != BusinessCodeLength {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// IsValidDeviceID 判断非空设备ID是否为实际UTF-8且不超过64个Unicode字符，不按字节数计算。
+// 不改变大小写、空白或内容格式，不裁剪/截断；是否允许缺失由请求头和具体接口的原有规则决定。
+func IsValidDeviceID(value string) bool {
+	return value != "" && utf8.ValidString(value) && utf8.RuneCountInString(value) <= DeviceIDMaxLength
+}
+
+// IsValidSource 判断非空来源是否精确匹配PC、H5、IOS、Android；APP仅用于终端汇总。
+// 不裁剪或转换大小写；空值返回false，调用边界按既有可选/必填规则决定是否允许省略。
+func IsValidSource(value string) bool {
+	switch value {
+	case consts.PC, consts.H5, consts.IOS, consts.Android:
+		return true
+	default:
+		return false
+	}
+}
+
+// isValidBusiness只校验来源业务的UTF-8及50字符存储边界，空串允许，不转换或截断。
+// 不把business文本用于身份/站点授权；现有Head取值规则保持，业务层不重复实现此检查。
+func isValidBusiness(value string) bool {
+	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= businessMaxLength
+}
 
 type Head struct {
 	AuthorizationJwt string `json:"authorization_jwt"` // 用户token
 	Version          string `json:"version"`           // APP版本
-	Source           string `json:"source"`            // 来源渠道
+	Source           string `json:"source"`            // 来源终端，非空仅允许PC/H5/IOS/Android，区分大小写。
 	ClientIp         string `json:"client_ip"`         // 客户端IP
 	AdminClientIp    string `json:"admin_client_ip"`   // 后台请求的客户端 IP
 	Trace            string `json:"trace"`             // 统一请求 ID，32 位小写十六进制，整个链路保持一致。
 	TokenUid         string `json:"token_uid"`         // 用户ID
 	ReqPath          string `json:"req_path"`          // 请求path
-	Business         string `json:"business"`
+	Business         string `json:"business"`          // 来源业务，允许空值，非空须为实际UTF-8且最多50个Unicode字符。
 	BusinessCode     string `json:"business_code"`
 	ContentLanguage  string `json:"content_language"`
 	TokenUidRole     string `json:"token_uid_role"`
@@ -46,24 +96,43 @@ func (resolver ClientIPResolver) GetHead(r *http.Request) *Head {
 	return &Head{
 		AuthorizationJwt: strings.Trim(header.Get(consts.HeaderToken), " "),
 		Version:          strings.Trim(header.Get(consts.Version), " "),
-		Source:           strings.Trim(header.Get(consts.Source), " "),
+		Source:           header.Get(consts.Source), // 按原值严格匹配枚举，不裁剪后放行。
 		ClientIp:         clientIP,
 		AdminClientIp:    clientIP,
 		Trace:            GetTrace(r.Context()),
 		ReqPath:          r.URL.Path,
 		Business:         strings.Trim(header.Get(consts.Business), " "),
-		BusinessCode:     strings.Trim(header.Get(consts.BusinessCode), " "),
+		BusinessCode:     header.Get(consts.BusinessCode), // 站点编码保留原值，由Head层拒绝空白，不裁剪后放行。
 		ContentLanguage:  strings.Trim(header.Get(consts.ContentLanguage), " "),
 		TokenUid:         "",
 		TokenUidRole:     "",
 		ReqOrigin:        strings.Trim(header.Get("Origin"), " "),
 		Timezone:         strings.Trim(header.Get(consts.Timezone), " "),
 		UserAgent:        strings.Trim(header.Get("user-agent"), ""),
-		DeviceId:         strings.Trim(header.Get(consts.DeviceId), ""),
+		DeviceId:         header.Get(consts.DeviceId), // 保留原值，长度统一由Head校验，不截断设备ID。
 	}
 }
 
+// Verify 统一校验非空business-code的8位ASCII数字格式及非空device-id最多64个实际Unicode字符。
+// 非空source严格匹配PC/H5/IOS/Android；缺失或空值沿用原必填规则，本层不新增必填条件。
+// business复用来源业务规则：实际UTF-8且最多50个Unicode字符，空值允许。
+// 错误只描述字段和规则，不回显原编码；HTTP入口直接调用时也不能绕过此校验。
 func (h *Head) Verify() error {
+	if h == nil {
+		return ErrInvalidHTTPHeaders
+	}
+	if h.Source != "" && !IsValidSource(h.Source) {
+		return fmt.Errorf("HTTP header %s must be PC, H5, IOS or Android: %w", consts.Source, ErrInvalidHTTPHeaders)
+	}
+	if !isValidBusiness(h.Business) {
+		return fmt.Errorf("HTTP header %s must be valid UTF-8 with at most %d characters: %w", consts.Business, businessMaxLength, ErrInvalidHTTPHeaders)
+	}
+	if h.BusinessCode != "" && !IsValidBusinessCode(h.BusinessCode) {
+		return fmt.Errorf("HTTP header %s must contain exactly %d ASCII digits: %w", consts.BusinessCode, BusinessCodeLength, ErrInvalidHTTPHeaders)
+	}
+	if h.DeviceId != "" && !IsValidDeviceID(h.DeviceId) {
+		return fmt.Errorf("HTTP header %s must be valid UTF-8 with at most %d characters: %w", consts.DeviceId, DeviceIDMaxLength, ErrInvalidHTTPHeaders)
+	}
 	return nil
 }
 

@@ -22,7 +22,7 @@ func ClientInterceptor(rpcName string) grpc.UnaryClientInterceptor {
 		}
 		md, _ := metadata.FromOutgoingContext(ctx)
 		md = md.Copy()
-		// 自定义传输头统一使用中划线，rpc-name 在当前调用副本内覆盖，不影响上游。
+		// 自定义传扣减头统一使用中划线，rpc-name 在当前调用副本内覆盖，不影响上游。
 		md.Set(consts.RpcName, rpcName)
 		// 链路仅通过标准 W3C 上下文传递，不附加重复 ID 字段。
 		trace.Inject(ctx, otel.GetTextMapPropagator(), &md)

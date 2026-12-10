@@ -109,7 +109,7 @@ func (e *ResponseError) Unwrap() error {
 	return nil
 }
 
-// ReadResponse 接管并关闭有效响应体，成功正文受客户端 MaxResponseBytes 限制，独立响应默认 16 MiB。
+// ReadResponse 接管并关闭实际响应体，成功正文受客户端 MaxResponseBytes 限制，独立响应默认 16 MiB。
 // 超限返回可用 errors.Is 判断的 ErrResponseTooLarge，不提供截断正文；错误响应仍最多读取 4 KiB。
 // 所有提前返回均关闭正文，不无限 drain；ctx 须与请求相同以中断网络读取。
 func ReadResponse(ctx context.Context, response *opensearchapi.Response) (body []byte, err error) {

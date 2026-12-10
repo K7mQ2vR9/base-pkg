@@ -1,5 +1,7 @@
 # API层架构与公共包接入
 
+全局约定（2026-11-29）：API层不接入MySQL，不配置DSN或创建/持有MySQL连接池、SelectDb、GORM实例及数据库DAO/模型。账号、授权、业务配置及业务审计等MySQL数据通过所属RPC查询/保存，版本校验、数据库事务及同事务审计由RPC负责。API负责外部验证、认证与接口权限编排、服务调用及响应组合；启动、定时任务和消息处理同样不直连MySQL。公共包提供dbM不代表API应接入数据库；Redis、消息及RPC等基础资源仍按各自已确认方案管理。本次仅同步架构说明，未修改业务代码或执行测试/构建。
+
 API层接收用户操作、编排业务流程、调用RPC数据模型服务并构建用户响应。数据模型和数据连接归对应RPC服务管理；API通过服务契约协作。公共能力和配置完整说明见 [base-pkg汇总](../README.md)。
 
 本目录是架构与接入说明，不表示仓库中已有业务API完成了新模块迁移，也不定义首批业务接口。
@@ -79,18 +81,20 @@ func BuildAPI(restConf rest.RestConf, cfg app.ConfigAppServer,
 - 自定义头使用 `authorization-jwt`、`business-code`、`content-language` 等中划线名称。请求头单值校验不等于身份认证。
 - IP由连接对端及已配置的可信代理链解析，不采信用户随意指定的client-ip。代理/CDN需按实际部署整理可信来源和转发链。
 - 无Token或回调确认的UID=0只在白名单放行；提供了无效/过期Token时仍返回认证错误。
-- 认证后用 `headInfo.GetTokenUid(ctx)`、`GetUserInfo(ctx)` 读取当前身份；扩展JSON仅在当前API请求内使用，不自动发送给RPC。
+- 认证后用 `headInfo.GetTokenUid(ctx)` 读取可信UID；管理员用 `headInfo.GetAdminUserInfoMap(ctx)`、普通前端用户用 `headInfo.GetUserInfoMap(ctx)` 读取扩展对象，原 `GetUserInfo(ctx)` 仍提供原始JSON。两个Map入口共用当前请求槽位，各自身份由所属API认证回调保证，不因函数名切换身份；扩展信息仅在当前API请求内使用，不自动发送给RPC。
 - 下游调用传当前ctx。修改业务标识使用 `headInfo.SetBusinessCode` 的返回上下文，避免丢弃新分支；不要用Background替换请求ctx。
 
 服务状态组件、API认证回调及RPC metadata准入详见 [认证说明](../appMiddleware/AUTH.md)。
+
+Map读取返回`(map[string]any, error)`，数字为`json.Number`，已有字符串ID/站点编码保持字符串；每次解析独立的map/嵌套对象。nil上下文/信息缺失返回`ErrUserInfoMissing`，非法UTF-8或非单个JSON对象返回`ErrInvalidUserInfo`，错误不含用户原文；合法空对象仍由业务校验具体字段。Getter不鉴权、不调用RPC/数据库，未注入JSON时不补查资料或匿名放行。调用示例及`errors.Is`规则见[认证说明](../appMiddleware/AUTH.md#用户信息map读取)。新增函数仅当前工作区源码具备，尚未发布，本次未运行示例、测试或构建。
 
 ## RPC调用与用户响应
 
 下游RPC连接在启动时通过 `rpc.NewClient(startupCtx, config)` 创建，使用生成客户端的zrpc.Client接口或 `Conn()`；每个请求沿用已有ctx，可在业务边界进一步收紧预算。默认一元调用10s，父请求更早截止时间优先。不要对结果不确定的写操作盲目重试。
 
-成功响应选择 `result.HttpSuccessResult` 或 `HttpSuccessResultNotAes`，错误选择 `result.HttpErrorResult` 或框架 `httpx.ErrorCtx`，输出后立即返回。框架只注册带上下文的 `ErrHandlerCtx`，无上下文旧入口已删除。
+成功响应选择 `result.HttpSuccessResult` 或 `HttpSuccessResultNotAes`，错误选择 `result.HttpErrorResult` 或框架 `httpx.ErrorCtx`，扣减出后立即返回。框架只注册带上下文的 `ErrHandlerCtx`，无上下文旧入口已删除。
 
-响应沿用 `code/message/data/trace`。业务错误一般HTTP200加业务code，入口400/413/503等保持自身HTTP状态。RPC业务码由公共客户端恢复，API不按驱动错误字符串判断、不输出底层响应正文。
+响应沿用 `code/message/data/trace`。业务错误一般HTTP200加业务code，入口400/413/503等保持自身HTTP状态。RPC业务码由公共客户端恢复，API不按驱动错误字符串判断、不扣减出底层响应正文。
 
 语言从ctx读取，词典从项目etc目录显式加载；data匹配的字符串值自动翻译，JSON字段名不翻译。AES按进程配置控制成功data，错误仍为普通JSON。完整范例见 [响应](../result/README.md) 和 [本地词典](../language/README.md)。
 

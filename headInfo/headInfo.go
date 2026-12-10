@@ -46,6 +46,7 @@ func GetVersion(ctx context.Context) string {
 }
 
 // GetSource 返回唯一的来源文本，缺失、空值或重复返回空字符串。
+// 非空枚举由Head入口统一校验，此处读取原值，不重复判断或转换大小写。
 func GetSource(ctx context.Context) string {
 	return outgoingMetadataValue(ctx, consts.Source)
 }
@@ -113,6 +114,7 @@ func GetTimezone(ctx context.Context) string {
 }
 
 // GetDeviceId 返回唯一的设备标识，缺失、空值或重复返回空字符串。
+// 格式/长度由Head入口统一校验，此处不重复判断或截断原值。
 func GetDeviceId(ctx context.Context) string {
 	return outgoingMetadataValue(ctx, consts.DeviceId)
 }

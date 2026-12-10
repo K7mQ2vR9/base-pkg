@@ -34,7 +34,7 @@ Transport:
 | `RequestTimeout` | 默认 10s，每次模型操作的独立 I/O 预算，包含所有 SDK 重试和读取正文 |
 | `MaxResponseBytes` | 成功响应正文读取上限，单位字节；0默认16MiB，负数及MaxInt64非法，不提供无限模式 |
 | `MaxRetries` | `*int`，nil 默认 3；指向 0 关闭 SDK 重试；表示首次请求之外的次数 |
-| `TLS.CAFile` | 默认空，使用系统信任证书；指定 PEM 文件时追加信任，无法读取或无有效证书则失败 |
+| `TLS.CAFile` | 默认空，使用系统信任证书；指定 PEM 文件时追加信任，无法读取或无实际证书则失败 |
 | `TLS.InsecureSkipVerify` | 默认 false，校验证书链及主机名，最低 TLS 1.2；仅测试环境按需开启跳过验证 |
 | `Transport` | 阶段时限及连接池默认值如上，`MaxIdleConnsPerHost` 不得超过 `MaxConnsPerHost` |
 
@@ -42,7 +42,7 @@ Transport:
 
 ## 成功响应大小上限
 
-`MaxResponseBytes` 控制单个成功HTTP响应的正文读取字节数，不包含响应头；标准HTTP传输自动解压时按解压后的字节计算。默认 `16777216`（16MiB），例如 `33554432` 为32MiB。配置在客户端构造时复制并固定，不随调用方之后修改Config而变化，两套客户端各自独立配置。
+`MaxResponseBytes` 控制单个成功HTTP响应的正文读取字节数，不包含响应头；标准HTTP传扣减自动解压时按解压后的字节计算。默认 `16777216`（16MiB），例如 `33554432` 为32MiB。配置在客户端构造时复制并固定，不随调用方之后修改Config而变化，两套客户端各自独立配置。
 
 上限绑定在成功响应体上，覆盖启动Info探活、模型查询/写入和通过该客户端SDK直接读取的成功正文。仅按实际字节计数，不依赖Content-Length；到达上限后最多再读一个判定字节，正好达到上限且已EOF仍成功。实际超限时关闭底层正文并返回本套 `core.ErrResponseTooLarge`，用 `errors.Is` 判断；不暴露额外判定字节，后续继续读取仍返回该错误。
 
@@ -188,7 +188,7 @@ for i := range result {
 
 ## 错误与响应体
 
-`errors.Is(err, core.ErrNotFound)` 识别 HTTP 404 或 Get 的 `found=false`；搜索没有命中但索引存在时返回零条，不返回该错误。`errors.As(err, &responseError)` 获取 `*core.ResponseError` 的 StatusCode 和最多 128 字节的 ErrorType。错误响应最多读取 4KiB 提取类型，不直接输出原始正文或 error.reason。
+`errors.Is(err, core.ErrNotFound)` 识别 HTTP 404 或 Get 的 `found=false`；搜索没有命中但索引存在时返回零条，不返回该错误。`errors.As(err, &responseError)` 获取 `*core.ResponseError` 的 StatusCode 和最多 128 字节的 ErrorType。错误响应最多读取 4KiB 提取类型，不直接扣减出原始正文或 error.reason。
 
 `ErrInvalidResponse` 表示缺失响应、正文或必要查询字段；JSON 语法/类型及网络错误保留原始错误链，使用 errors.Is/As 检查。`ErrClosed` 表示客户端已关闭。查询和写入的正常、404、错误状态、读取失败、解码失败分支均释放响应体，错误状态不会无限读取剩余正文。
 

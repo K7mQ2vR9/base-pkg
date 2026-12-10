@@ -1,8 +1,10 @@
 # 请求业务 metadata
 
+来源业务business统一由Head校验：实际UTF-8，最多50个Unicode字符，缺失/单个空值允许，无枚举，不新增必填。HTTP NormalizeHTTPHeaders与Head.Verify、RPC ValidateMetadata复用同一内部规则；白名单/GET不豁免，重复值仍拒绝，错误不回显原文。HTTP沿400/code400，RPC沿InvalidArgument；业务通过GetBusiness读取，不再重复验证。business不是8位站点编码business-code，也不授予身份/权限；现有Head取值行为保持，校验不截断或改写。
+
 API 完成请求头装配和认证后，将业务字段写入出站 metadata；RPC 通过 `RpcAuthMiddleware.ServerOption` 校验，再复制为当前请求的入站/出站 metadata。业务继续使用现有 `headInfo.Get...` 函数，参数和返回类型不变。
 
-自定义字段已与 HTTP 一起统一为中划线，不读取下划线旧名。具体更名列表及客户端调整见 [HTTP 传输字段命名](HTTP_HEADERS.md)。原终端 `User-Agent` 通过 `client-user-agent` 传递，与 gRPC 保留的 `user-agent` 分开；业务 JSON 标签不变。
+自定义字段已与 HTTP 一起统一为中划线，不读取下划线旧名。具体更名列表及客户端调整见 [HTTP 传扣减字段命名](HTTP_HEADERS.md)。原终端 `User-Agent` 通过 `client-user-agent` 传递，与 gRPC 保留的 `user-agent` 分开；业务 JSON 标签不变。
 
 ## 单值规则
 
@@ -22,16 +24,22 @@ API 完成请求头装配和认证后，将业务字段写入出站 metadata；R
 
 ## UID 与 IP 格式
 
+非空`source`仅允许`PC`、`H5`、`IOS`、`Android`，由ValidateMetadata复用headInfo.IsValidSource严格校验，大小写不同、带空白或APP均返回InvalidArgument，不裁剪、转换或补默认值。空值/缺失保留原必填规则；业务只读取原值，不重复校验头枚举。APP仅为GetTerminal的汇总分类，不是请求枚举。
+
+非空business-code必须为固定8位ASCII数字0-9，复用headInfo.IsValidBusinessCode，不裁剪或转整数，前导零保留；纯空白、符号、字母和Unicode数字均拒绝。该规则由公共RPC中间件在调用业务前执行，白名单只豁免必填而不豁免格式。缺失/单个空字符串仍交由现有必填规则判断，非白名单返回Unauthenticated；非法非空编码返回InvalidArgument。业务只做站点授权，不重复格式判断。
+
+非空device-id须为实际UTF-8且最多64个Unicode字符，由ValidateMetadata复用headInfo.IsValidDeviceID，非法返回InvalidArgument。空值/缺失仍可选，不改变内容或截断；业务不重复检查当前终端头，查询/删除参数中的目标设备ID在扣减入边界复用公共函数。
+
 非空 `token-uid` 只接受 ASCII 十进制数字，范围 **0..9223372036854775807**，允许前导零。拒绝正负号、首尾空白、小数、科学计数法、十六进制及溢出；空值或 0 表示未设置身份。角色文本不在本层解析，单个字符串中的角色表示保持不变。
 
-`client-ip` 和 `admin-client-ip` 非空值必须为纯 IPv4/IPv6 地址，拒绝端口、IPv6 zone、CIDR、地址列表、域名和首尾空白。Getter 返回规范化地址，IPv4-mapped IPv6（如 `::ffff:192.0.2.1`）输出 `192.0.2.1`；校验器本身不改写原 metadata。
+`client-ip` 和 `admin-client-ip` 非空值必须为纯 IPv4/IPv6 地址，拒绝端口、IPv6 zone、CIDR、地址列表、域名和首尾空白。Getter 返回规范化地址，IPv4-mapped IPv6（如 `::ffff:192.0.2.1`）扣减出 `192.0.2.1`；校验器本身不改写原 metadata。
 
-其他字段只检查单值结构，不在本轮新增版本、语言、时区或业务文本约束，也不修剪文本。
+除source、business-code、device-id、UID及IP外，其他字段只检查单值结构，不新增版本、语言、时区或业务文本约束，也不修剪文本。
 
 ## RPC 入口与错误
 
 ```text
-非空 metadata → 有效 W3C Trace → ValidateMetadata → 上下文/日志装配
+非空 metadata → 实际 W3C Trace → ValidateMetadata → 上下文/日志装配
 → 取消检查 → 调用方认证 → 匿名白名单判断 → 业务
 ```
 
@@ -92,7 +100,7 @@ func main() {
     // 请求头装配前的身份不能继承到新请求，当前空UID覆盖旧值。
     next := headInfo.HeadInMetadata(ctx, headInfo.Head{
         ReqPath: "/items",
-        BusinessCode: "catalog",
+        BusinessCode: "10000001",
         ContentLanguage: "zh-CN",
     })
     md, _ := metadata.FromOutgoingContext(next)
@@ -101,7 +109,7 @@ func main() {
 }
 ```
 
-输出为 `[one two] 0 catalog` 和 `999 1234567890abcdef1234567890abcdef`：自定义多值保留，新请求的旧身份被清除，原分支和统一Trace保持。
+扣减出为 `[one two] 0 catalog` 和 `999 1234567890abcdef1234567890abcdef`：自定义多值保留，新请求的旧身份被清除，原分支和统一Trace保持。
 
 ## 本地读写示例
 
@@ -144,7 +152,7 @@ func main() {
 }
 ```
 
-输出依次为 `12 192.0.2.1`、`0 true`、`12`：重复 UID 不会拼接成 12，原分支也未受影响。
+扣减出依次为 `12 192.0.2.1`、`0 true`、`12`：重复 UID 不会拼接成 12，原分支也未受影响。
 
 ## RPC 装配示例
 

@@ -16,6 +16,10 @@ import (
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
+// plainErrorType 标识API直接用标准errors.New创建的公开提示；不按类型名称字符串猜测第三方错误。
+// 只公开直接提示，不展开包装错误或RPC/驱动诊断，分类错误继续采用原有公开文案规则。
+var plainErrorType = reflect.TypeOf(errors.New(""))
+
 // interfaceToBytes 保留 AES 的既有明文协议：string/[]byte 使用原始字节，其他类型编码为 JSON。
 func interfaceToBytes(data interface{}) ([]byte, error) {
 	switch v := data.(type) {
@@ -55,25 +59,28 @@ func HttpSuccessResult(ctx context.Context, w http.ResponseWriter, resp interfac
 	writeJSONResponse(ctx, w, http.StatusOK, success)
 }
 
-// HttpSuccessResultNotAes 强制输出普通成功 JSON，仍自动翻译 data 中匹配的值。
-// 编码失败时输出统一内部错误；写入失败只记录日志，不追加或重发正文。
+// HttpSuccessResultNotAes 强制扣减出普通成功 JSON，仍自动翻译 data 中匹配的值。
+// 编码失败时扣减出统一内部错误；写入失败只记录日志，不追加或重发正文。
 func HttpSuccessResultNotAes(ctx context.Context, w http.ResponseWriter, resp interface{}) {
 	resp = language.SwitchLanguage(resp, headInfo.GetContentLanguage(ctx))
 	success := Success(resp, headInfo.GetTrace(ctx))
 	writeJSONResponse(ctx, w, http.StatusOK, success)
 }
 
-// HttpErrorResult 按现有业务错误协议构建 JSON，完整编码后写入，写入失败不再追加错误响应。
+// HttpErrorResult 是统一错误出口：HTTP200，显式未登录/登录失效保留401/402，其余失败code500、data={}。
+// 预期业务交互须由业务返回结构经HttpSuccessResult扣减出；完整编码后写入，写入失败不重发。
 func HttpErrorResult(ctx context.Context, w http.ResponseWriter, err error) {
 	statusCode, body := HttpErrorResponse(ctx, err)
 	writeJSONResponse(ctx, w, statusCode, body)
 }
 
-// HttpErrorResponse 为业务中间件和 go-zero 的全局错误处理器生成同一个响应结构。
+// HttpErrorResponse 为统一扣减出及框架错误处理器构建同一响应，API直接errors.New的文本作为message。
+// RPC及包装/分类错误沿用安全公开规则，普通提示仍可按当前语言翻译。
+// 只记录分类和安全文案，不转储可能含SQL、凭据或Token的底层错误；不影响RPC自身传扣减状态。
 func HttpErrorResponse(ctx context.Context, err error) (int, any) {
 	code, message, logDetail := publicErrorDetails(err)
 	if logDetail && err != nil {
-		logc.Errorf(ctx, "HTTP request failed: %v", err)
+		logc.Errorf(ctx, "HTTP request failed: code=%d message=%s", code, message)
 	}
 	message = language.TranslateMessage(message, headInfo.GetContentLanguage(ctx))
 	return http.StatusOK, Error(code, message, headInfo.GetTrace(ctx))
@@ -81,8 +88,29 @@ func HttpErrorResponse(ctx context.Context, err error) (int, any) {
 
 func publicErrorDetails(err error) (int, string, bool) {
 	fallback := http.StatusText(http.StatusInternalServerError)
+	// 已识别的请求取消/超时不能因错误链内曾包含登录态标记而错误清理前端会话。
+	if errors.Is(err, context.Canceled) {
+		return http.StatusInternalServerError, context.Canceled.Error(), true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return http.StatusInternalServerError, context.DeadlineExceeded.Error(), true
+	}
+	if reflect.TypeOf(err) == plainErrorType {
+		if value := reflect.ValueOf(err); value.Kind() == reflect.Pointer && value.IsNil() {
+			return http.StatusInternalServerError, fallback, true
+		}
+		// API主动创建的提示就是前端message，不再用通用Internal Server Error覆盖；不另造错误协议。
+		return http.StatusInternalServerError, err.Error(), false
+	}
 	var coded xcode.XCode
-	if !errors.As(err, &coded) || coded == nil {
+	if !errors.As(err, &coded) {
+		// FromGRPCError保留取消/超时及原始错误链，公开文案继续采用公共脱敏规则。
+		mapped := xcode.FromGRPCError(err)
+		if !errors.As(mapped, &coded) {
+			return http.StatusInternalServerError, fallback, true
+		}
+	}
+	if coded == nil {
 		return http.StatusInternalServerError, fallback, true
 	}
 	if value := reflect.ValueOf(coded); value.Kind() == reflect.Pointer && value.IsNil() {
@@ -90,16 +118,19 @@ func publicErrorDetails(err error) (int, string, bool) {
 	}
 
 	code := coded.Code()
+	if authCode, ok := xcode.LoginStateCode(err); ok && authCode == code {
+		return authCode, coded.Message(), false
+	}
 	if code >= 500 && code <= 599 {
 		if message := http.StatusText(code); message != "" {
-			return code, message, true
+			return http.StatusInternalServerError, message, true
 		}
-		return code, fallback, true
+		return http.StatusInternalServerError, fallback, true
 	}
 	switch coded.(type) {
 	case xcode.SpecialCodeError, *xcode.SpecialCodeError:
-		return code, coded.Message(), true
+		return http.StatusInternalServerError, coded.Message(), true
 	default:
-		return code, coded.Message(), false
+		return http.StatusInternalServerError, coded.Message(), false
 	}
 }

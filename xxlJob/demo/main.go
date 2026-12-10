@@ -50,7 +50,7 @@ func (TestHandler) Handler() xxlJob.HandlerFun {
 			return "canceled"
 		default:
 		}
-		// 实际数据库、RPC 和 MQ 操作均使用 ctx；不要输出未经处理的 ExecutorParams 或令牌。
+		// 实际数据库、RPC 和 MQ 操作均使用 ctx；不要扣减出未经处理的 ExecutorParams 或令牌。
 		log.Printf("job=%d log=%d trace=%s", param.JobID, param.LogID, headInfo.GetTrace(ctx))
 		return "finished"
 	}

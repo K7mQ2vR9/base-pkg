@@ -42,11 +42,11 @@ type Claims struct {
 	BusinessCode string `json:"Business_code"`
 	// TokenType 保留业务字段，签发默认 0，不新增类型校验规则。
 	TokenType int `json:"token_type"`
-	// Audience 为可选的单个受众文本，默认空且不输出，本包不增加受众匹配规则。
+	// Audience 为可选的单个受众文本，默认空且不扣减出，本包不增加受众匹配规则。
 	Audience string `json:"aud,omitempty"`
-	// ExpiresAt 为到期 Unix 秒，0 不输出；ParseToken 要求正数且严格晚于当前秒。
+	// ExpiresAt 为到期 Unix 秒，0 不扣减出；ParseToken 要求正数且严格晚于当前秒。
 	ExpiresAt int64 `json:"exp,omitempty"`
-	// Id 为可选令牌标识，保留既有 Go 字段名及 jti 标签，默认空且不输出。
+	// Id 为可选令牌标识，保留既有 Go 字段名及 jti 标签，默认空且不扣减出。
 	Id string `json:"jti,omitempty"`
 	// IssuedAt 为可选签发 Unix 秒，0 表示未设置；非零且晚于当前秒时拒绝。
 	IssuedAt int64 `json:"iat,omitempty"`
@@ -54,7 +54,7 @@ type Claims struct {
 	Issuer string `json:"iss,omitempty"`
 	// NotBefore 为可选生效 Unix 秒，0 表示未设置；非零且晚于当前秒时拒绝。
 	NotBefore int64 `json:"nbf,omitempty"`
-	// Subject 为可选主题文本，默认空且不输出，不增加主题匹配规则。
+	// Subject 为可选主题文本，默认空且不扣减出，不增加主题匹配规则。
 	Subject string `json:"sub,omitempty"`
 }
 
@@ -107,13 +107,17 @@ type GenerateTokenParams struct {
 	Sign string
 	// BusinessCode 为业务标识，按原值写入 Claims。
 	BusinessCode string
-	// ExpireDuration 为自当前时刻起的有效时长，使用 time.Duration，例如24*time.Hour。
+	// TokenType 为业务凭证用途，默认0；管理员/普通用户的类型及校验规则由调用方确定。
+	TokenType int
+	// IssuedAt 为可选签发UTC Unix秒，默认0不扣减出；非0时按调用方提供的可信服务时间写入。
+	IssuedAt int64
+	// ExpireDuration 为自当前时刻起的实际时长，使用 time.Duration，例如24*time.Hour。
 	// 无默认值，零值按当前时刻到期；沿用现有时长处理，签发时不新增正数校验。
 	ExpireDuration time.Duration
 }
 
 // GenerateToken 使用结构体参数签发 HS256 Token，返回值及 Claims 格式保持不变。
-// 有效期使用调用方提供的时长，exp 精度为 Unix 秒；密钥无效时返回空 Token 和错误。
+// 实际期使用调用方提供的时长，exp 精度为 Unix 秒；密钥无效时返回空 Token 和错误。
 func GenerateToken(params GenerateTokenParams) (accessToken string, err error) {
 	key, err := jwtSigningKey(params.JWTSecret)
 	if err != nil {
@@ -127,6 +131,8 @@ func GenerateToken(params GenerateTokenParams) (accessToken string, err error) {
 		Source:       params.Source,
 		Sign:         params.Sign,
 		BusinessCode: params.BusinessCode,
+		TokenType:    params.TokenType,
+		IssuedAt:     params.IssuedAt,
 		ExpiresAt:    expireTime.Unix(),
 		Issuer:       "test-user",
 	}
@@ -143,6 +149,17 @@ func GenerateToken(params GenerateTokenParams) (accessToken string, err error) {
 // 使用服务端 time.Now，并为当前解析器显式配置时间源；到期当秒即拒绝，不增加宽限时间或全局时钟变量。
 // 失败不返回 Claims；密钥要求、Claims 字段和其他时间声明校验保持不变。
 func ParseToken(jwtSecret string, token string) (*Claims, error) {
+	return parseToken(jwtSecret, token, false)
+}
+
+// ParseTokenAllowExpired 仅供退出等核验历史凭证真实性的场景，允许exp已到期，但仍限定HS256并验证签名。
+// exp仍须为正数，未来iat/nbf仍拒绝；不能用于普通业务认证、刷新站点列表或将过期Token恢复为实际登录。
+func ParseTokenAllowExpired(jwtSecret string, token string) (*Claims, error) {
+	return parseToken(jwtSecret, token, true)
+}
+
+// parseToken 保留严格入口为默认，仅显式历史凭证入口跳过到期检查，不修改JWT库的全局时间或配置。
+func parseToken(jwtSecret string, token string, allowExpired bool) (*Claims, error) {
 	key, err := jwtSigningKey(jwtSecret)
 	if err != nil {
 		return nil, err
@@ -156,6 +173,9 @@ func ParseToken(jwtSecret string, token string) (*Claims, error) {
 		jwt.WithIssuedAt(),
 		jwt.WithTimeFunc(time.Now),
 	)
+	if allowExpired {
+		parser = jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithoutClaimsValidation())
+	}
 	parsedToken, err := parser.ParseWithClaims(token, claims, func(_ *jwt.Token) (interface{}, error) {
 		return key, nil
 	})
@@ -166,8 +186,12 @@ func ParseToken(jwtSecret string, token string) (*Claims, error) {
 		return nil, errors.New("invalid token")
 	}
 	// 签名和声明校验成功后再检查正数及秒级到期边界，避免校验过程中跨过 exp 仍返回身份。
-	if claims.ExpiresAt <= 0 || claims.ExpiresAt <= time.Now().Unix() {
+	now := time.Now().Unix()
+	if claims.ExpiresAt <= 0 || (!allowExpired && claims.ExpiresAt <= now) {
 		return nil, errors.Wrap(jwt.ErrTokenExpired, "token has expired or has no expiration")
+	}
+	if allowExpired && (claims.IssuedAt > now || claims.NotBefore > now) {
+		return nil, errors.New("token is not yet valid")
 	}
 	return claims, nil
 }

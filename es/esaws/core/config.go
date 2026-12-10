@@ -36,7 +36,7 @@ type Config struct {
 
 // TLSConfig 仅用于 OpenSearch；HTTP 地址不执行 TLS 握手。
 type TLSConfig struct {
-	// CAFile 为可选 PEM 证书文件，追加到系统信任证书；无法读取或无有效证书时初始化失败。
+	// CAFile 为可选 PEM 证书文件，追加到系统信任证书；无法读取或无实际证书时初始化失败。
 	CAFile string `json:",optional"`
 	// InsecureSkipVerify 默认 false；仅测试环境按需开启，开启后不验证证书链和主机名。
 	InsecureSkipVerify bool `json:",optional"`

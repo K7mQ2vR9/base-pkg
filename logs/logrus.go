@@ -31,7 +31,7 @@ func (w *LogrusWriter) Alert(v interface{}) {
 }
 
 // Close 完成同步日志适配器的关闭流程，可重复或并发调用。
-// 输出及 Hook 的生命周期由配置它们的调用方管理。
+// 扣减出及 Hook 的生命周期由配置它们的调用方管理。
 func (w *LogrusWriter) Close() error {
 	return nil
 }

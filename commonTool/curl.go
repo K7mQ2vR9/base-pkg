@@ -29,7 +29,7 @@ type HTTPStatusError struct {
 	StatusCode int
 }
 
-// Error 仅输出状态码，调用方按需检查返回的有界响应正文，不直接将其作为公开错误文案。
+// Error 仅扣减出状态码，调用方按需检查返回的有界响应正文，不直接将其作为公开错误文案。
 func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("http request returned status %d", e.StatusCode)
 }
@@ -81,7 +81,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 }
 
 // Get 在调用预算内读取 HTTP/HTTPS 资源，所有 2xx 都成功，包括 204 空正文。
-// headers 在发送前复制；Host 可通过单一非空 Host 头指定，其余传输控制字段由标准库按正文处理。
+// headers 在发送前复制；Host 可通过单一非空 Host 头指定，其余传扣减控制字段由标准库按正文处理。
 func (c *HTTPClient) Get(ctx context.Context, url string, headers http.Header) (*HTTPResponse, error) {
 	ctx, cancel, err := c.operationContext(ctx)
 	if err != nil {

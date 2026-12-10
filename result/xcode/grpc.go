@@ -163,7 +163,7 @@ func publicGRPCStatus(st *status.Status) *status.Status {
 	return status.FromProto(proto)
 }
 
-// grpcCode 将 HTTP 风格的业务码映射为有效的 gRPC 状态码。
+// grpcCode 将 HTTP 风格的业务码映射为实际的 gRPC 状态码。
 func grpcCode(code int) codes.Code {
 	switch code {
 	case http.StatusBadRequest:
